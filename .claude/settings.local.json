@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find:*)",
+      "Bash(ls:*)",
+      "Bash(mkdir:*)",
+      "Bash(rm:*)",
+      "Bash(psql:*)",
+      "Bash(grep:*)",
+      "Bash(md-tree explode:*)",
+      "Bash(mvn:*)",
+      "Bash(yarn:*)",
+      "Bash(npm:*)",
+      "Bash(sed:*)",
+      "WebSearch",
+      "Bash(cat:*)",
+      "Bash(tree:*)",
+      "Bash(/tmp/prd2_cleaned.md)",
+      "Bash(/tmp/architecture_part1.md)",
+      "Bash(/mnt/e/Dev/Java/workspace/shebeixunjian/docs/3.architecture/architecture.md)"
+    ],
+    "deny": [],
+    "defaultMode": "acceptEdits"
+  }
+}
