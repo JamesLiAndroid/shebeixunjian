@@ -102,7 +102,8 @@ ruoyi-flex/
 │   └── src/main/java/com/ruoyi/framework/
 │       ├── config/                     # 框架配置
 │       │   ├── SecurityConfig.java     # Sa-Token 安全配置
-│       │   ├── MybatisFlexConfig.java  # MyBatis-Flex 配置
+│       │   ├── MybatisFlexConfig.java  # MyBatis-Flex 配置（支持多数据源）
+│       │   ├── DataSourceConfig.java   # 多数据源配置（主从读写分离）
 │       │   └── RedisConfig.java        # Redis 配置
 │       ├── interceptor/                # 拦截器
 │       │   ├── AuthInterceptor.java    # 认证拦截器
@@ -237,7 +238,8 @@ ruoyi-flex/
 - **职责**: 框架配置、拦截器、切面
 - **配置类**:
   - `SecurityConfig.java`：Sa-Token 安全配置（认证、鉴权）
-  - `MybatisFlexConfig.java`：MyBatis-Flex 配置（分页、审计字段）
+  - `MybatisFlexConfig.java`：MyBatis-Flex 配置（分页、审计字段、多数据源支持）
+  - `DataSourceConfig.java`：多数据源配置（主从数据库、读写分离）
   - `RedisConfig.java`：Redis 配置（序列化、连接池）
 - **拦截器**:
   - `AuthInterceptor.java`：认证拦截器（检查 Token）
@@ -245,6 +247,57 @@ ruoyi-flex/
 - **切面**:
   - `LogAspect.java`：日志切面（记录操作日志）
   - `DataScopeAspect.java`：数据权限切面（@DataScope 注解）
+
+**多数据源配置示例**:
+```java
+// DataSourceConfig.java
+@Configuration
+public class DataSourceConfig {
+
+    @Bean
+    @ConfigurationProperties("spring.datasource.master")
+    public DataSource masterDataSource() {
+        return DataSourceBuilder.create().build();
+    }
+
+    @Bean
+    @ConfigurationProperties("spring.datasource.slave")
+    public DataSource slaveDataSource() {
+        return DataSourceBuilder.create().build();
+    }
+
+    @Bean
+    @Primary
+    public DataSource dynamicDataSource() {
+        Map<Object, Object> targetDataSources = new HashMap<>();
+        targetDataSources.put("master", masterDataSource());
+        targetDataSources.put("slave", slaveDataSource());
+
+        DynamicDataSource dataSource = new DynamicDataSource();
+        dataSource.setDefaultTargetDataSource(masterDataSource());
+        dataSource.setTargetDataSources(targetDataSources);
+        return dataSource;
+    }
+}
+```
+
+**application.yml 配置**:
+```yaml
+spring:
+  datasource:
+    # 主库（写）
+    master:
+      url: jdbc:postgresql://localhost:5432/inspection_db
+      username: postgres
+      password: postgres
+      driver-class-name: org.postgresql.Driver
+    # 从库（读）
+    slave:
+      url: jdbc:postgresql://localhost:5433/inspection_db
+      username: postgres
+      password: postgres
+      driver-class-name: org.postgresql.Driver
+```
 
 #### ruoyi-system（系统管理模块）
 - **职责**: 用户、部门、角色、菜单管理

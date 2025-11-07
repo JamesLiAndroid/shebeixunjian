@@ -1386,7 +1386,529 @@ onLoad(async (options: any) => {
 
 ---
 
-## 5. NFC扫描组件
+## 4. 巡检执行页面（核心）⭐️ 更新
+
+**文件路径**: `pages/inspection/execute.vue`
+
+**功能描述**:
+- **双模式验证**: NFC扫描 + 二维码扫描 ⭐️ 新增
+- NFC功能检测和模式切换
+- 显示点位信息和巡查项目列表
+- 动态表单（状态型、数值型、文本型）
+- 拍照上传、视频上传（本地压缩）
+- 提交巡检记录（本地SQLite存储）
+- 离线优先设计
+
+**关键代码**:
+
+```vue
+<template>
+  <view class="execute-container">
+    <!-- 点位信息 -->
+    <view class="point-info">
+      <view class="point-header">
+        <view class="point-name">{{ currentPoint.point_name }}</view>
+        <u-tag
+          :text="verificationMode === 'NFC' ? (nfcVerified ? 'NFC已验证' : '未验证') : (qrCodeVerified ? '二维码已验证' : '未验证')"
+          :type="(verificationMode === 'NFC' ? nfcVerified : qrCodeVerified) ? 'success' : 'error'"
+        />
+      </view>
+      <view class="point-location">{{ currentPoint.location }}</view>
+      <view class="verification-mode">
+        <text>当前验证方式: </text>
+        <u-tag :text="verificationMode === 'NFC' ? 'NFC扫描' : '二维码扫描'" type="primary" size="mini" />
+        <u-button
+          v-if="nfcAvailable && verificationMode === 'QRCODE'"
+          size="mini"
+          type="warning"
+          @click="switchVerificationMode('NFC')"
+          class="ml-2"
+        >
+          切换到NFC
+        </u-button>
+        <u-button
+          v-if="verificationMode === 'NFC'"
+          size="mini"
+          type="warning"
+          @click="switchVerificationMode('QRCODE')"
+          class="ml-2"
+        >
+          切换到二维码
+        </u-button>
+      </view>
+    </view>
+
+    <!-- NFC扫描 ⭐️ 原有功能 -->
+    <view class="nfc-scan" v-if="verificationMode === 'NFC' && !nfcVerified">
+      <u-button type="primary" size="large" @click="handleScanNFC">
+        <u-icon name="scan" size="40" />
+        <text>扫描NFC卡片</text>
+      </u-button>
+      <view class="tip">请将手机靠近NFC卡片进行扫描</view>
+    </view>
+
+    <!-- 二维码扫描 ⭐️ 新增功能 -->
+    <view class="qrcode-scan" v-if="verificationMode === 'QRCODE' && !qrCodeVerified">
+      <u-button type="primary" size="large" @click="handleScanQRCode">
+        <u-icon name="scan" size="40" />
+        <text>扫描点位二维码</text>
+      </u-button>
+      <view class="tip">请使用相机扫描点位上的二维码</view>
+    </view>
+
+    <!-- 巡查项目表单 -->
+    <view class="inspection-form" v-if="nfcVerified || qrCodeVerified">
+      <!-- 原有表单内容保持不变... -->
+    </view>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref, reactive, computed, onMounted } from 'vue';
+import { onLoad } from '@dcloudio/uni-app';
+import { nfcHelper } from '@/utils/nfc';
+import { qrcodeHelper } from '@/utils/qrcode'; // ⭐️ 新增
+import { sqliteHelper } from '@/utils/sqlite';
+import { fileHelper } from '@/utils/file';
+import { storage } from '@/utils/storage';
+import type { InspectionPoint, InspectionItem } from '@/types/models';
+
+const formRef = ref();
+const submitting = ref(false);
+
+// ⭐️ 新增:验证模式相关
+const verificationMode = ref<'NFC' | 'QRCODE'>('NFC'); // 默认NFC模式
+const nfcVerified = ref(false);
+const qrCodeVerified = ref(false);
+const nfcAvailable = ref(true); // NFC是否可用
+
+const currentPoint = ref<InspectionPoint>({} as InspectionPoint);
+const inspectionItems = ref<InspectionItem[]>([]);
+const scannedNfcUid = ref('');
+const scannedQRCodeContent = ref(''); // ⭐️ 新增:二维码扫描内容
+
+const imageList = ref<any[]>([]);
+const videoList = ref<any[]>([]);
+
+const formData = reactive({
+  items: [] as any[],
+  remark: ''
+});
+
+const formRules = {};
+
+// ⭐️ 新增:检查NFC功能
+const checkNFCAvailability = async () => {
+  try {
+    await nfcHelper.init();
+    nfcAvailable.value = true;
+
+    // 从SharedPreferences读取上次使用的模式
+    const savedMode = storage.getScanMode();
+    if (savedMode) {
+      verificationMode.value = savedMode;
+    }
+  } catch (error: any) {
+    nfcAvailable.value = false;
+
+    // 如果NFC不可用,自动切换到二维码模式
+    if (error.message.includes('不支持NFC') || error.message.includes('请先开启NFC')) {
+      uni.showModal({
+        title: 'NFC功能提示',
+        content: error.message + '\n\n将使用二维码扫描方式进行点位验证。',
+        showCancel: false,
+        success: () => {
+          switchVerificationMode('QRCODE');
+        }
+      });
+    }
+  }
+};
+
+// ⭐️ 新增:切换验证模式
+const switchVerificationMode = (mode: 'NFC' | 'QRCODE') => {
+  verificationMode.value = mode;
+
+  // 保存到SharedPreferences
+  storage.setScanMode(mode);
+
+  // 重置验证状态
+  nfcVerified.value = false;
+  qrCodeVerified.value = false;
+  scannedNfcUid.value = '';
+  scannedQRCodeContent.value = '';
+
+  uni.showToast({
+    title: `已切换到${mode === 'NFC' ? 'NFC' : '二维码'}扫描模式`,
+    icon: 'success'
+  });
+};
+
+// NFC扫描 (原有逻辑)
+const handleScanNFC = async () => {
+  try {
+    const uid = await nfcHelper.scan();
+
+    // 验证UID
+    if (uid !== currentPoint.value.nfc_uid) {
+      uni.showToast({ title: 'NFC卡片不匹配,请确认点位', icon: 'none' });
+      return;
+    }
+
+    scannedNfcUid.value = uid;
+    nfcVerified.value = true;
+    uni.showToast({ title: 'NFC验证成功', icon: 'success' });
+  } catch (error: any) {
+    uni.showToast({ title: error.message || 'NFC扫描失败', icon: 'none' });
+  }
+};
+
+// ⭐️ 新增:二维码扫描
+const handleScanQRCode = async () => {
+  try {
+    // 调用二维码扫描
+    const qrcodeContent = await qrcodeHelper.scan();
+
+    // 解析二维码内容
+    const qrData = JSON.parse(qrcodeContent);
+
+    // 验证二维码类型
+    if (qrData.type !== 'inspection_point') {
+      uni.showToast({ title: '二维码类型错误,请扫描点位二维码', icon: 'none' });
+      return;
+    }
+
+    // 验证点位ID
+    if (qrData.pointId !== currentPoint.value.point_id) {
+      uni.showToast({ title: '二维码点位不匹配,请确认点位', icon: 'none' });
+      return;
+    }
+
+    // 验证校验和
+    const isValid = await qrcodeHelper.verifyChecksum(
+      qrData.pointId,
+      qrData.pointCode,
+      qrData.checksum
+    );
+
+    if (!isValid) {
+      uni.showToast({ title: '二维码已被篡改或无效', icon: 'none' });
+      return;
+    }
+
+    scannedQRCodeContent.value = qrcodeContent;
+    qrCodeVerified.value = true;
+    uni.showToast({ title: '二维码验证成功', icon: 'success' });
+
+  } catch (error: any) {
+    uni.showToast({ title: error.message || '二维码扫描失败', icon: 'none' });
+  }
+};
+
+// 提交巡检记录 (更新)
+const handleSubmit = async () => {
+  try {
+    await formRef.value.validate();
+
+    submitting.value = true;
+
+    // ⭐️ 更新:构建巡检记录,包含验证方式
+    const record = {
+      task_id: currentTaskId.value,
+      point_id: currentPoint.value.point_id,
+      inspector_id: userInfo.user_id,
+      verification_method: verificationMode.value, // ⭐️ 新增字段
+      nfc_uid: verificationMode.value === 'NFC' ? scannedNfcUid.value : null, // ⭐️ 可选
+      qrcode_content: verificationMode.value === 'QRCODE' ? scannedQRCodeContent.value : null, // ⭐️ 新增字段
+      inspection_time: new Date().toISOString(),
+      image_urls: imageList.value.map(img => img.path).join(','),
+      video_urls: videoList.value.map(video => video.path).join(','),
+      remark: formData.remark,
+      sync_status: 0, // 未同步
+      create_time: new Date().toISOString()
+    };
+
+    // 保存巡检记录到本地SQLite
+    const recordId = await sqliteHelper.insert('inspection_record', record);
+
+    // 保存巡查项目结果
+    for (let i = 0; i < inspectionItems.value.length; i++) {
+      const item = inspectionItems.value[i];
+      const itemData = formData.items[i];
+
+      const result = {
+        record_id: recordId,
+        item_id: item.item_id,
+        item_name: item.item_name,
+        item_type: item.item_type,
+        actual_value: itemData.actual_value || '',
+        is_abnormal: isAbnormal(item, i) ? 1 : 0,
+        abnormal_remark: itemData.abnormal_remark || '',
+        create_time: new Date().toISOString()
+      };
+
+      await sqliteHelper.insert('inspection_item_result', result);
+    }
+
+    // 更新任务状态为执行中
+    await sqliteHelper.update(
+      'inspection_task',
+      { task_status: 1 },
+      { task_id: currentTaskId.value }
+    );
+
+    uni.showToast({ title: '提交成功', icon: 'success' });
+
+    // 返回上一页
+    setTimeout(() => {
+      uni.navigateBack();
+    }, 1000);
+  } catch (error: any) {
+    uni.showToast({ title: error.message || '提交失败', icon: 'none' });
+  } finally {
+    submitting.value = false;
+  }
+};
+
+const currentTaskId = ref<number>();
+const currentPointId = ref<number>();
+const userInfo = reactive({ user_id: 0 });
+
+onLoad(async (options: any) => {
+  currentPointId.value = Number(options.pointId);
+  scannedNfcUid.value = options.nfcUid || '';
+
+  // 如果已经扫描了NFC,直接验证
+  if (scannedNfcUid.value) {
+    verificationMode.value = 'NFC';
+    nfcVerified.value = true;
+  }
+
+  // 加载点位信息
+  const point = await sqliteHelper.findOne<InspectionPoint>(
+    'inspection_point',
+    { point_id: currentPointId.value }
+  );
+  currentPoint.value = point;
+
+  // 加载巡查项目
+  const items = await sqliteHelper.query<InspectionItem>(
+    'inspection_item',
+    { point_id: currentPointId.value },
+    { orderBy: 'order_num ASC' }
+  );
+  inspectionItems.value = items;
+
+  // 初始化表单数据
+  formData.items = items.map(() => ({
+    actual_value: '',
+    abnormal_remark: ''
+  }));
+
+  // 获取用户信息
+  const user = storage.getUserInfo();
+  Object.assign(userInfo, user);
+
+  // ⭐️ 检查NFC可用性
+  await checkNFCAvailability();
+});
+</script>
+
+<style scoped lang="scss">
+.execute-container {
+  min-height: 100vh;
+  background: #f5f7fa;
+  padding: 20rpx;
+}
+
+.point-info {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+
+  .point-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20rpx;
+
+    .point-name {
+      font-size: 32rpx;
+      font-weight: bold;
+    }
+  }
+
+  .point-location {
+    font-size: 24rpx;
+    color: #909399;
+    margin-bottom: 20rpx;
+  }
+
+  .verification-mode {
+    display: flex;
+    align-items: center;
+    font-size: 24rpx;
+    color: #606266;
+    padding-top: 20rpx;
+    border-top: 1rpx solid #ebeef5;
+
+    .ml-2 {
+      margin-left: 20rpx;
+    }
+  }
+}
+
+.nfc-scan,
+.qrcode-scan {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 60rpx 30rpx;
+  text-align: center;
+
+  .tip {
+    margin-top: 20rpx;
+    font-size: 24rpx;
+    color: #909399;
+  }
+}
+
+.inspection-form {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+
+  .form-title {
+    font-size: 32rpx;
+    font-weight: bold;
+    margin-bottom: 30rpx;
+  }
+
+  .form-item-wrapper {
+    margin-bottom: 30rpx;
+    padding-bottom: 30rpx;
+    border-bottom: 1rpx solid #ebeef5;
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    .item-header {
+      display: flex;
+      align-items: center;
+      margin-bottom: 20rpx;
+
+      .item-name {
+        font-size: 28rpx;
+        font-weight: 500;
+        margin-right: 10rpx;
+      }
+    }
+
+    .input-tip {
+      font-size: 24rpx;
+      color: #909399;
+      margin-top: 10rpx;
+    }
+
+    .abnormal-remark {
+      margin-top: 20rpx;
+      padding: 20rpx;
+      background: #fef0f0;
+      border-radius: 10rpx;
+    }
+  }
+}
+
+.upload-section,
+.remark-section {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+
+  .section-title {
+    font-size: 28rpx;
+    font-weight: 500;
+    margin-bottom: 20rpx;
+  }
+}
+
+.submit-section {
+  padding: 20rpx;
+}
+</style>
+```
+
+---
+
+## 5. 二维码扫描组件 ⭐️ 新增
+
+**文件路径**: `components/QRCodeScanner/index.vue`
+
+**功能描述**:
+- 封装二维码扫描逻辑
+- 错误处理（权限问题、扫描失败）
+- 提供扫描事件
+
+**关键代码**:
+
+```vue
+<template>
+  <view class="qrcode-scanner">
+    <u-button
+      type="primary"
+      :loading="scanning"
+      @click="handleScan"
+      :custom-style="customStyle"
+    >
+      <u-icon name="scan" size="40" v-if="!scanning" />
+      <text>{{ scanning ? '扫描中...' : buttonText }}</text>
+    </u-button>
+  </view>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { qrcodeHelper } from '@/utils/qrcode';
+
+interface Props {
+  buttonText?: string;
+  customStyle?: Record<string, string>;
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  buttonText: '扫描二维码',
+  customStyle: () => ({})
+});
+
+const emit = defineEmits<{
+  scan: [content: string];
+  error: [error: Error];
+}>();
+
+const scanning = ref(false);
+
+const handleScan = async () => {
+  scanning.value = true;
+
+  try {
+    const content = await qrcodeHelper.scan();
+    emit('scan', content);
+  } catch (error: any) {
+    emit('error', error);
+    uni.showToast({ title: error.message || '二维码扫描失败', icon: 'none' });
+  } finally {
+    scanning.value = false;
+  }
+};
+</script>
+```
+
+---
+
+## 6. NFC扫描组件 (原有)
 
 **文件路径**: `components/NfcScanner/index.vue`
 
@@ -1707,7 +2229,132 @@ onUnmounted(() => {
 
 ## 7. 工具类
 
-### 7.1 NFC工具
+### 7.1 二维码工具 ⭐️ 新增
+
+**文件路径**: `utils/qrcode.ts`
+
+```typescript
+import CryptoJS from 'crypto-js';
+
+/**
+ * 二维码工具类
+ */
+class QRCodeHelper {
+  private static readonly SECRET_KEY = 'YOUR_SECRET_KEY_HERE'; // 与后端保持一致
+
+  /**
+   * 扫描二维码
+   * @returns 二维码内容(JSON字符串)
+   */
+  async scan(): Promise<string> {
+    return new Promise((resolve, reject) => {
+      // #ifdef APP-PLUS
+      // uni-app原生二维码扫描
+      uni.scanCode({
+        scanType: ['qrCode'], // 只扫描二维码
+        success: (res) => {
+          if (res.scanType === 'QR_CODE') {
+            resolve(res.result);
+          } else {
+            reject(new Error('请扫描二维码'));
+          }
+        },
+        fail: (error) => {
+          reject(new Error('二维码扫描失败'));
+        }
+      });
+      // #endif
+
+      // #ifdef H5
+      // H5环境可以使用第三方插件(如ZXing)
+      reject(new Error('H5环境暂不支持二维码扫描'));
+      // #endif
+    });
+  }
+
+  /**
+   * 解析二维码内容
+   * @param content 二维码JSON字符串
+   * @returns 解析后的对象
+   */
+  parse(content: string): QRCodeData {
+    try {
+      const data = JSON.parse(content);
+      return data as QRCodeData;
+    } catch (error) {
+      throw new Error('二维码格式错误');
+    }
+  }
+
+  /**
+   * 生成校验和
+   * @param pointId 点位ID
+   * @param pointCode 点位编号
+   * @returns 校验和(MD5前8位)
+   */
+  generateChecksum(pointId: number, pointCode: string): string {
+    const raw = `${pointId}_${pointCode}_${QRCodeHelper.SECRET_KEY}`;
+    const md5 = CryptoJS.MD5(raw).toString();
+    return md5.substring(0, 8);
+  }
+
+  /**
+   * 验证校验和
+   * @param pointId 点位ID
+   * @param pointCode 点位编号
+   * @param checksum 二维码中的校验和
+   * @returns 验证结果(true=有效,false=无效)
+   */
+  verifyChecksum(pointId: number, pointCode: string, checksum: string): boolean {
+    const expectedChecksum = this.generateChecksum(pointId, pointCode);
+    return expectedChecksum === checksum;
+  }
+
+  /**
+   * 验证二维码完整性
+   * @param content 二维码JSON字符串
+   * @returns 验证结果(true=有效,false=无效)
+   */
+  verify(content: string): boolean {
+    try {
+      const data = this.parse(content);
+
+      // 验证类型
+      if (data.type !== 'inspection_point') {
+        return false;
+      }
+
+      // 验证必填字段
+      if (!data.pointId || !data.pointCode || !data.checksum) {
+        return false;
+      }
+
+      // 验证校验和
+      return this.verifyChecksum(data.pointId, data.pointCode, data.checksum);
+
+    } catch (error) {
+      return false;
+    }
+  }
+}
+
+/**
+ * 二维码数据格式
+ */
+interface QRCodeData {
+  type: 'inspection_point';
+  pointId: number;
+  pointCode: string;
+  checksum: string;
+}
+
+export const qrcodeHelper = new QRCodeHelper();
+export type { QRCodeData };
+```
+
+---
+
+### 7.2 NFC工具 (原有)
 
 **文件路径**: `utils/nfc.ts`
 
@@ -2324,14 +2971,30 @@ export const fileHelper = new FileHelper();
 1. **登录页面**: Token存储、记住密码
 2. **首页**: 任务统计、快速入口、离线状态提示
 3. **任务列表**: SQLite读取、下拉刷新、上拉加载
-4. **巡检执行页面**: NFC扫描、动态表单、文件上传、离线存储 ⭐ 核心组件
-5. **NFC扫描组件**: 封装NFC逻辑、错误处理
-6. **离线同步组件**: 待同步数量、自动同步、同步进度
-7. **工具类**: NFC、SQLite、数据同步、文件压缩
+4. **巡检执行页面**: **双模式验证（NFC + 二维码）** ⭐️、动态表单、文件上传、离线存储 ⭐️ 核心组件
+5. **二维码扫描组件** ⭐️ 新增: 封装二维码扫描逻辑、错误处理
+6. **NFC扫描组件**: 封装NFC逻辑、错误处理
+7. **离线同步组件**: 待同步数量、自动同步、同步进度
+8. **工具类**:
+   - **二维码工具** ⭐️ 新增: 扫描、解析、校验和验证
+   - **NFC工具**: NFC扫描、读写
+   - **SQLite工具**: 本地数据库操作
+   - **数据同步工具**: 配置下载、记录上传
+   - **文件压缩工具**: 图片/视频压缩
 
 **核心设计模式**:
 - **离线优先（Offline-First）**: 所有数据优先存储到本地SQLite，网络恢复后自动同步
+- **双模式验证** ⭐️ 新增: NFC扫描（主要方式）+ 二维码扫描（替代方式），自动检测NFC可用性
 - **NFC硬件集成**: 验证巡检真实性，防止作弊
+- **二维码防伪验证** ⭐️ 新增: MD5校验和验证，防止二维码篡改
+- **模式切换与记忆**: 支持手动切换验证模式，记忆用户偏好设置
 - **文件压缩**: 图片/视频本地压缩，减少流量消耗
+
+**二维码验证方案** ⭐️ 新增:
+- **触发条件**: 设备不支持NFC或NFC未开启时自动启用
+- **手动切换**: 支持用户在NFC和二维码之间手动切换
+- **防伪机制**: 使用MD5校验和(pointId + pointCode + SECRET_KEY)，防止二维码伪造
+- **数据记录**: 记录验证方式和二维码原始内容，用于追溯和审计
+- **向后兼容**: nfc_uid字段改为可选，支持仅使用二维码的巡检记录
 
 这些组件基于 **uni-app Vue 3 + TypeScript + uView UI** 技术栈，确保跨平台兼容性和代码可维护性。

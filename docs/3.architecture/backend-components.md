@@ -360,8 +360,12 @@ public class InspectionTaskGenerationEngine {
 
     /**
      * 每日凌晨 00:05 执行，生成当天所有任务
+     * XXL-Job 配置：
+     * - CRON 表达式: 0 5 0 * * ?
+     * - 路由策略: 第一个
+     * - 阻塞处理策略: 单机串行
      */
-    @Scheduled(cron = "0 5 0 * * ?")
+    @XxlJob("generateDailyTasksJobHandler")
     public void generateDailyTasks() {
         LocalDate today = LocalDate.now();
         log.info("开始生成 {} 的巡检任务", today);
@@ -545,7 +549,7 @@ public class InspectionTaskGenerationEngine {
 
 ### 依赖关系
 - **依赖**: `InspectionRouteService`、`InspectionCycleService`、`InspectionTimePeriodService`、`InspectionTaskMapper`
-- **被调用**: Quartz 定时调度器
+- **被调用**: XXL-Job 定时调度器
 
 ### 设计说明
 
@@ -925,7 +929,13 @@ public void pushTaskReminder(Long taskId, Long inspectorId) {
 }
 
 // 定时重试推送失败的通知
-@Scheduled(cron = "0 */10 * * * ?")  // 每10分钟执行一次
+/**
+ * XXL-Job 配置：
+ * - CRON 表达式: 0 */10 * * * ?  (每10分钟执行一次)
+ * - 路由策略: 第一个
+ * - 阻塞处理策略: 单机串行
+ */
+@XxlJob("retryFailedPushJobHandler")
 public void retryFailedPush() {
     List<Notification> failedNotifications = notificationMapper.selectFailedNotifications();
 
@@ -1025,14 +1035,921 @@ public class DataScopeInterceptor implements Interceptor {
 
 ---
 
+## 6. 暂停管理服务组件 ⭐️ 新增
+
+### 组件名称
+- `InspectionSuspensionService`
+
+### 职责
+- 点位/路线暂停申请管理
+- 暂停状态查询和恢复
+- 自动恢复定时任务
+
+### 关键方法
+
+```java
+// InspectionSuspensionService
+public interface InspectionSuspensionService {
+    /**
+     * 创建暂停申请
+     * @param request 暂停申请信息（suspensionType、pointId/routeId、suspensionReason 等）
+     * @return 暂停记录 DTO
+     */
+    InspectionSuspensionDTO createSuspension(CreateSuspensionRequest request);
+
+    /**
+     * 恢复暂停（手动恢复）
+     * @param suspensionId 暂停记录 ID
+     * @param recoveryNote 恢复备注
+     */
+    void recoverSuspension(Long suspensionId, String recoveryNote);
+
+    /**
+     * 取消暂停（暂停申请错误，取消）
+     * @param suspensionId 暂停记录 ID
+     */
+    void cancelSuspension(Long suspensionId);
+
+    /**
+     * 查询暂停列表
+     * @param query 查询条件（suspensionType、status、deptId 等）
+     * @return 分页结果
+     */
+    PageResult<InspectionSuspensionDTO> listSuspensions(SuspensionQueryRequest query);
+
+    /**
+     * 检查点位是否暂停中
+     * @param pointId 点位 ID
+     * @return 是否暂停中
+     */
+    boolean isPointSuspended(Long pointId);
+
+    /**
+     * 检查路线是否暂停中
+     * @param routeId 路线 ID
+     * @return 是否暂停中
+     */
+    boolean isRouteSuspended(Long routeId);
+
+    /**
+     * 自动恢复已过期的暂停（定时任务调用）
+     * 每小时执行一次，检查 estimatedEndTime < 当前时间 且 status = 0 的记录
+     */
+    void autoRecoverExpiredSuspensions();
+}
+```
+
+### 依赖关系
+- **依赖**: `InspectionSuspensionMapper`、`InspectionPointService`、`InspectionRouteService`
+- **被依赖**: `InspectionTaskGenerationEngine`（任务生成前检查暂停状态）
+
+### 设计说明
+
+#### 暂停业务流程
+
+```java
+@Service
+public class InspectionSuspensionServiceImpl implements InspectionSuspensionService {
+
+    @Autowired
+    private InspectionSuspensionMapper suspensionMapper;
+
+    @Autowired
+    private InspectionPointService pointService;
+
+    @Autowired
+    private InspectionRouteService routeService;
+
+    @Override
+    @Transactional
+    public InspectionSuspensionDTO createSuspension(CreateSuspensionRequest request) {
+        // 1. 参数校验
+        if ("point".equals(request.getSuspensionType()) && request.getPointId() == null) {
+            throw new BusinessException("点位暂停必须指定点位ID");
+        }
+        if ("route".equals(request.getSuspensionType()) && request.getRouteId() == null) {
+            throw new BusinessException("路线暂停必须指定路线ID");
+        }
+
+        // 2. 检查是否已存在暂停中的记录
+        if ("point".equals(request.getSuspensionType())) {
+            boolean suspended = isPointSuspended(request.getPointId());
+            if (suspended) {
+                throw new BusinessException("该点位已有暂停中的记录，无法重复申请");
+            }
+        } else {
+            boolean suspended = isRouteSuspended(request.getRouteId());
+            if (suspended) {
+                throw new BusinessException("该路线已有暂停中的记录，无法重复申请");
+            }
+        }
+
+        // 3. 创建暂停记录
+        InspectionSuspension suspension = new InspectionSuspension();
+        BeanUtils.copyProperties(request, suspension);
+        suspension.setStatus(SuspensionStatus.ACTIVE.getValue());
+        suspension.setCreateTime(LocalDateTime.now());
+        suspension.setCreateBy(SecurityUtils.getUserId());
+        suspensionMapper.insert(suspension);
+
+        // 4. 返回结果
+        return convertToDTO(suspension);
+    }
+
+    @Override
+    @Transactional
+    public void recoverSuspension(Long suspensionId, String recoveryNote) {
+        // 1. 查询暂停记录
+        InspectionSuspension suspension = suspensionMapper.selectById(suspensionId);
+        if (suspension == null) {
+            throw new BusinessException("暂停记录不存在");
+        }
+
+        if (suspension.getStatus() != SuspensionStatus.ACTIVE.getValue()) {
+            throw new BusinessException("该暂停记录已恢复或取消，无法重复操作");
+        }
+
+        // 2. 更新状态
+        suspension.setStatus(SuspensionStatus.RECOVERED.getValue());
+        suspension.setActualEndTime(LocalDateTime.now());
+        suspension.setRecoveryNote(recoveryNote);
+        suspension.setUpdateTime(LocalDateTime.now());
+        suspension.setUpdateBy(SecurityUtils.getUserId());
+        suspensionMapper.updateById(suspension);
+    }
+
+    @Override
+    public boolean isPointSuspended(Long pointId) {
+        // 查询是否存在 status = 0（暂停中）的点位暂停记录
+        QueryWrapper wrapper = QueryWrapper.create()
+            .eq(InspectionSuspension::getSuspensionType, "point")
+            .eq(InspectionSuspension::getPointId, pointId)
+            .eq(InspectionSuspension::getStatus, SuspensionStatus.ACTIVE.getValue())
+            .eq(InspectionSuspension::getDeleted, 0);
+
+        return suspensionMapper.selectCountByQuery(wrapper) > 0;
+    }
+
+    @Override
+    public boolean isRouteSuspended(Long routeId) {
+        // 查询是否存在 status = 0（暂停中）的路线暂停记录
+        QueryWrapper wrapper = QueryWrapper.create()
+            .eq(InspectionSuspension::getSuspensionType, "route")
+            .eq(InspectionSuspension::getRouteId, routeId)
+            .eq(InspectionSuspension::getStatus, SuspensionStatus.ACTIVE.getValue())
+            .eq(InspectionSuspension::getDeleted, 0);
+
+        return suspensionMapper.selectCountByQuery(wrapper) > 0;
+    }
+
+    /**
+     * 自动恢复已过期的暂停（定时任务）
+     * XXL-Job 配置：
+     * - CRON 表达式: 0 0 * * * ?（每小时执行一次）
+     * - 路由策略: 第一个
+     * - 阻塞处理策略: 单机串行
+     */
+    @XxlJob("autoRecoverExpiredSuspensionsJobHandler")
+    @Override
+    public void autoRecoverExpiredSuspensions() {
+        log.info("开始自动恢复已过期的暂停记录");
+
+        // 查询 estimatedEndTime < 当前时间 且 status = 0 的记录
+        QueryWrapper wrapper = QueryWrapper.create()
+            .eq(InspectionSuspension::getStatus, SuspensionStatus.ACTIVE.getValue())
+            .lt(InspectionSuspension::getEstimatedEndTime, LocalDateTime.now())
+            .eq(InspectionSuspension::getDeleted, 0);
+
+        List<InspectionSuspension> expiredSuspensions = suspensionMapper.selectListByQuery(wrapper);
+
+        int recoveredCount = 0;
+        for (InspectionSuspension suspension : expiredSuspensions) {
+            try {
+                suspension.setStatus(SuspensionStatus.RECOVERED.getValue());
+                suspension.setActualEndTime(LocalDateTime.now());
+                suspension.setRecoveryNote("系统自动恢复（预计结束时间已过）");
+                suspension.setUpdateTime(LocalDateTime.now());
+                suspensionMapper.updateById(suspension);
+                recoveredCount++;
+            } catch (Exception e) {
+                log.error("自动恢复暂停记录失败: suspensionId={}", suspension.getSuspensionId(), e);
+            }
+        }
+
+        log.info("自动恢复完成，共恢复 {} 条暂停记录", recoveredCount);
+    }
+}
+```
+
+#### 任务生成引擎集成
+
+在 `InspectionTaskGenerationEngine.generateTasksForRoute()` 方法中添加暂停检查：
+
+```java
+@Service
+public class InspectionTaskGenerationEngine {
+
+    @Autowired
+    private InspectionSuspensionService suspensionService;
+
+    public List<InspectionTask> generateTasksForRoute(InspectionRoute route, LocalDate taskDate) {
+        List<InspectionTask> tasks = new ArrayList<>();
+
+        // 1. 检查路线是否暂停中
+        if (suspensionService.isRouteSuspended(route.getRouteId())) {
+            log.info("路线 {} 暂停中，跳过任务生成", route.getRouteName());
+            return tasks;  // 返回空列表
+        }
+
+        // 2. 检查路线上的点位是否有暂停的
+        boolean hasPointSuspended = route.getPoints().stream()
+            .anyMatch(point -> suspensionService.isPointSuspended(point.getPointId()));
+
+        if (hasPointSuspended) {
+            log.info("路线 {} 包含暂停中的点位，跳过任务生成", route.getRouteName());
+            return tasks;  // 返回空列表
+        }
+
+        // 3. 继续正常的任务生成逻辑
+        // ...
+    }
+}
+```
+
+---
+
+## 7. 存储配额服务组件 ⭐️ 新增
+
+### 组件名称
+- `StorageQuotaService`
+
+### 职责
+- 租户存储配额管理
+- 文件存储统计
+- 文件上传前配额检查
+
+### 关键方法
+
+```java
+// StorageQuotaService
+public interface StorageQuotaService {
+    /**
+     * 查询存储配额信息
+     * @param tenantId 租户 ID
+     * @return 存储配额信息（配额、已用、可用、使用率）
+     */
+    StorageQuotaDTO getStorageQuota(Long tenantId);
+
+    /**
+     * 查询文件存储统计
+     * @param tenantId 租户 ID
+     * @return 文件统计信息（总文件数、图片数量、视频数量、总大小）
+     */
+    StorageStatsDTO getStorageStats(Long tenantId);
+
+    /**
+     * 检查存储配额（上传前调用）
+     * @param tenantId 租户 ID
+     * @param fileSize 文件大小（字节）
+     * @throws BusinessException 配额不足时抛出异常（错误码 4001）
+     */
+    void checkStorageQuota(Long tenantId, long fileSize);
+
+    /**
+     * 增加已用存储（文件上传成功后调用）
+     * @param tenantId 租户 ID
+     * @param fileSize 文件大小（字节）
+     */
+    void increaseStorageUsed(Long tenantId, long fileSize);
+
+    /**
+     * 减少已用存储（文件删除后调用）
+     * @param tenantId 租户 ID
+     * @param fileSize 文件大小（字节）
+     */
+    void decreaseStorageUsed(Long tenantId, long fileSize);
+
+    /**
+     * 重新计算已用存储（校准）
+     * @param tenantId 租户 ID
+     */
+    void recalculateStorageUsed(Long tenantId);
+}
+```
+
+### 依赖关系
+- **依赖**: `SysTenantMapper`、`InspectionRecordMapper`
+- **被依赖**: `FileUploadService`（文件上传前检查配额）
+
+### 设计说明
+
+#### 存储配额检查流程
+
+```java
+@Service
+public class StorageQuotaServiceImpl implements StorageQuotaService {
+
+    @Autowired
+    private SysTenantMapper tenantMapper;
+
+    @Autowired
+    private InspectionRecordMapper recordMapper;
+
+    @Override
+    public StorageQuotaDTO getStorageQuota(Long tenantId) {
+        // 1. 查询租户信息
+        SysTenant tenant = tenantMapper.selectById(tenantId);
+        if (tenant == null) {
+            throw new BusinessException("租户不存在");
+        }
+
+        // 2. 构建返回结果
+        StorageQuotaDTO dto = new StorageQuotaDTO();
+        dto.setTenantId(tenant.getTenantId());
+        dto.setTenantName(tenant.getTenantName());
+        dto.setStorageQuota(tenant.getStorageQuota());
+        dto.setStorageUsed(tenant.getStorageUsed());
+        dto.setStorageAvailable(tenant.getStorageQuota() - tenant.getStorageUsed());
+
+        // 3. 计算使用率
+        double usagePercentage = (double) tenant.getStorageUsed() / tenant.getStorageQuota() * 100;
+        dto.setUsagePercentage(Math.round(usagePercentage * 100) / 100.0);
+
+        // 4. 格式化显示
+        dto.setQuotaFormatted(FileUtils.formatFileSize(tenant.getStorageQuota()));
+        dto.setUsedFormatted(FileUtils.formatFileSize(tenant.getStorageUsed()));
+        dto.setAvailableFormatted(FileUtils.formatFileSize(dto.getStorageAvailable()));
+
+        return dto;
+    }
+
+    @Override
+    public StorageStatsDTO getStorageStats(Long tenantId) {
+        // 统计该租户下所有巡检记录的文件信息
+        // 需要遍历 InspectionRecord 表的 imageUrls 和 videoUrls 字段
+        // MVP 阶段简化实现，仅返回基本统计
+
+        StorageStatsDTO stats = new StorageStatsDTO();
+        // TODO: 实现详细统计逻辑
+        return stats;
+    }
+
+    @Override
+    public void checkStorageQuota(Long tenantId, long fileSize) {
+        // 1. 查询租户信息
+        SysTenant tenant = tenantMapper.selectById(tenantId);
+        if (tenant == null) {
+            throw new BusinessException("租户不存在");
+        }
+
+        // 2. 检查配额
+        long availableSpace = tenant.getStorageQuota() - tenant.getStorageUsed();
+        if (fileSize > availableSpace) {
+            throw new BusinessException(4001, "存储空间不足，请清理文件或联系管理员扩容");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void increaseStorageUsed(Long tenantId, long fileSize) {
+        // 使用乐观锁更新存储使用量
+        tenantMapper.update(null,
+            UpdateChain.of(SysTenant.class)
+                .set(SysTenant::getStorageUsed, QueryMethods.number(SysTenant::getStorageUsed).add(fileSize))
+                .set(SysTenant::getUpdateTime, LocalDateTime.now())
+                .where(SysTenant::getTenantId).eq(tenantId)
+        );
+    }
+
+    @Override
+    @Transactional
+    public void decreaseStorageUsed(Long tenantId, long fileSize) {
+        // 使用乐观锁更新存储使用量
+        tenantMapper.update(null,
+            UpdateChain.of(SysTenant.class)
+                .set(SysTenant::getStorageUsed, QueryMethods.number(SysTenant::getStorageUsed).subtract(fileSize))
+                .set(SysTenant::getUpdateTime, LocalDateTime.now())
+                .where(SysTenant::getTenantId).eq(tenantId)
+        );
+    }
+
+    @Override
+    @Transactional
+    public void recalculateStorageUsed(Long tenantId) {
+        // 重新计算所有文件的实际大小（用于校准）
+        // TODO: 实现校准逻辑
+        log.info("开始重新计算租户 {} 的存储使用量", tenantId);
+    }
+}
+```
+
+#### 文件上传服务集成
+
+```java
+@Service
+public class FileUploadService {
+
+    @Autowired
+    private StorageQuotaService storageQuotaService;
+
+    public String uploadImage(MultipartFile file, Long tenantId) {
+        // 1. 检查存储配额
+        storageQuotaService.checkStorageQuota(tenantId, file.getSize());
+
+        // 2. 检查文件大小（5MB）
+        if (file.getSize() > 5 * 1024 * 1024) {
+            throw new BusinessException(4002, "图片大小超出限制（最大5MB）");
+        }
+
+        // 3. 检查文件类型
+        String contentType = file.getContentType();
+        if (!isImageType(contentType)) {
+            throw new BusinessException(4003, "仅支持 JPG、PNG、WebP 格式");
+        }
+
+        // 4. 上传文件到存储服务
+        String fileUrl = doUpload(file);
+
+        // 5. 更新存储使用量
+        storageQuotaService.increaseStorageUsed(tenantId, file.getSize());
+
+        return fileUrl;
+    }
+}
+```
+
+---
+
+## 8. 任务快照服务组件 ⭐️ 新增
+
+### 组件名称
+- `InspectionTaskSnapshotService`
+
+### 职责
+- 任务配置快照创建
+- 快照数据查询
+- 移动端离线数据下载
+
+### 关键方法
+
+```java
+// InspectionTaskSnapshotService
+public interface InspectionTaskSnapshotService {
+    /**
+     * 创建任务配置快照（任务生成时调用）
+     * @param task 巡检任务
+     */
+    void createSnapshot(InspectionTask task);
+
+    /**
+     * 查询任务快照
+     * @param taskId 任务 ID
+     * @return 快照数据
+     */
+    InspectionTaskSnapshotDTO getSnapshot(Long taskId);
+
+    /**
+     * 批量查询任务快照（移动端离线下载）
+     * @param taskIds 任务 ID 列表
+     * @return 快照数据列表
+     */
+    List<InspectionTaskSnapshotDTO> batchGetSnapshots(List<Long> taskIds);
+}
+```
+
+### 依赖关系
+- **依赖**: `InspectionTaskSnapshotMapper`、`InspectionRouteService`、`InspectionPointService`、`InspectionTimePeriodService`、`InspectionCycleService`
+- **被依赖**: `InspectionTaskGenerationEngine`（任务生成时创建快照）、移动端 API（下载任务配置）
+
+### 设计说明
+
+#### 快照创建逻辑
+
+```java
+@Service
+public class InspectionTaskSnapshotServiceImpl implements InspectionTaskSnapshotService {
+
+    @Autowired
+    private InspectionTaskSnapshotMapper snapshotMapper;
+
+    @Autowired
+    private InspectionRouteService routeService;
+
+    @Autowired
+    private InspectionPointService pointService;
+
+    @Autowired
+    private InspectionTimePeriodService timePeriodService;
+
+    @Autowired
+    private InspectionCycleService cycleService;
+
+    @Override
+    @Transactional
+    public void createSnapshot(InspectionTask task) {
+        // 1. 获取路线详情
+        InspectionRoute route = routeService.getRouteDetail(task.getRouteId());
+
+        // 2. 构建路线快照
+        RouteSnapshot routeSnapshot = new RouteSnapshot();
+        routeSnapshot.setRouteId(route.getRouteId());
+        routeSnapshot.setRouteName(route.getRouteName());
+        routeSnapshot.setRouteCode(route.getRouteCode());
+        routeSnapshot.setDeptId(route.getDeptId());
+
+        // 3. 构建点位快照（按 orderNum 排序，包含巡查项目）
+        List<PointSnapshot> pointsSnapshot = new ArrayList<>();
+        for (RoutePoint rp : route.getPoints()) {
+            InspectionPoint point = pointService.getPointDetail(rp.getPointId());
+
+            PointSnapshot ps = new PointSnapshot();
+            ps.setPointId(point.getPointId());
+            ps.setPointName(point.getPointName());
+            ps.setPointCode(point.getPointCode());
+            ps.setNfcUid(point.getNfcUid());
+            ps.setLocation(point.getLocation());
+            ps.setOrderNum(rp.getOrderNum());
+
+            // 包含巡查项目列表
+            List<ItemSnapshot> itemSnapshots = new ArrayList<>();
+            for (InspectionItem item : point.getInspectionItems()) {
+                ItemSnapshot is = new ItemSnapshot();
+                BeanUtils.copyProperties(item, is);
+                itemSnapshots.add(is);
+            }
+            ps.setInspectionItems(itemSnapshots);
+
+            pointsSnapshot.add(ps);
+        }
+
+        // 4. 构建时段快照（如果有）
+        TimePeriodSnapshot timePeriodSnapshot = null;
+        if (task.getSlotId() != null) {
+            InspectionTimeSlot slot = timePeriodService.getTimeSlotById(task.getSlotId());
+            timePeriodSnapshot = new TimePeriodSnapshot();
+            timePeriodSnapshot.setPeriodId(route.getPeriodId());
+            timePeriodSnapshot.setPeriodName(route.getPeriod().getPeriodName());
+            timePeriodSnapshot.setSlotId(slot.getSlotId());
+            timePeriodSnapshot.setStartTime(slot.getStartTime());
+            timePeriodSnapshot.setEndTime(slot.getEndTime());
+            timePeriodSnapshot.setIsCrossDay(slot.getIsCrossDay());
+        }
+
+        // 5. 构建周期快照
+        InspectionCycle cycle = cycleService.getCycleById(route.getCycleId());
+        CycleSnapshot cycleSnapshot = new CycleSnapshot();
+        cycleSnapshot.setCycleId(cycle.getCycleId());
+        cycleSnapshot.setCycleName(cycle.getCycleName());
+        cycleSnapshot.setCycleType(cycle.getCycleType());
+        cycleSnapshot.setInterval(cycle.getInterval());
+
+        // 6. 保存快照到数据库（使用 JSONB 存储）
+        InspectionTaskSnapshot snapshot = new InspectionTaskSnapshot();
+        snapshot.setTaskId(task.getTaskId());
+        snapshot.setRouteSnapshot(routeSnapshot);  // 自动转为 JSONB
+        snapshot.setPointsSnapshot(pointsSnapshot);  // 自动转为 JSONB
+        snapshot.setTimePeriodSnapshot(timePeriodSnapshot);  // 自动转为 JSONB
+        snapshot.setCycleSnapshot(cycleSnapshot);  // 自动转为 JSONB
+        snapshot.setCreatedAt(LocalDateTime.now());
+
+        snapshotMapper.insert(snapshot);
+    }
+
+    @Override
+    public InspectionTaskSnapshotDTO getSnapshot(Long taskId) {
+        InspectionTaskSnapshot snapshot = snapshotMapper.selectOne(
+            QueryWrapper.create()
+                .eq(InspectionTaskSnapshot::getTaskId, taskId)
+                .eq(InspectionTaskSnapshot::getDeleted, 0)
+        );
+
+        if (snapshot == null) {
+            throw new BusinessException("任务快照不存在");
+        }
+
+        return convertToDTO(snapshot);
+    }
+
+    @Override
+    public List<InspectionTaskSnapshotDTO> batchGetSnapshots(List<Long> taskIds) {
+        List<InspectionTaskSnapshot> snapshots = snapshotMapper.selectListByQuery(
+            QueryWrapper.create()
+                .in(InspectionTaskSnapshot::getTaskId, taskIds)
+                .eq(InspectionTaskSnapshot::getDeleted, 0)
+        );
+
+        return snapshots.stream()
+            .map(this::convertToDTO)
+            .collect(Collectors.toList());
+    }
+}
+```
+
+#### 任务生成引擎集成
+
+在 `InspectionTaskGenerationEngine.generateTasksForRoute()` 方法中添加快照创建：
+
+```java
+@Service
+public class InspectionTaskGenerationEngine {
+
+    @Autowired
+    private InspectionTaskSnapshotService snapshotService;
+
+    public List<InspectionTask> generateTasksForRoute(InspectionRoute route, LocalDate taskDate) {
+        List<InspectionTask> tasks = new ArrayList<>();
+
+        // ... 任务生成逻辑 ...
+
+        // 为每个生成的任务创建配置快照
+        for (InspectionTask task : tasks) {
+            snapshotService.createSnapshot(task);
+        }
+
+        return tasks;
+    }
+}
+```
+
+---
+
+## 9. 二维码生成服务组件 ⭐️ 新增
+
+### 组件名称
+- `QRCodeService`
+
+### 职责
+- 点位二维码生成（单个/批量）
+- 二维码图片输出（PNG格式）
+- PDF打印模板生成（A4纸,8个/页）
+- 批量生成异步任务管理
+- 校验和生成（防伪）
+
+### 关键方法
+
+```java
+// QRCodeService
+public interface QRCodeService {
+    /**
+     * 生成单个点位二维码
+     * @param pointId 点位ID
+     * @return 二维码图片的Base64编码
+     */
+    String generateQRCode(Long pointId);
+
+    /**
+     * 下载单个点位二维码（PNG图片）
+     * @param pointId 点位ID
+     * @return 二维码图片字节数组
+     */
+    byte[] downloadQRCode(Long pointId);
+
+    /**
+     * 批量生成二维码（异步任务）
+     * @param request 批量生成请求（pointIds、format: PNG/PDF）
+     * @return 任务ID
+     */
+    String batchGenerateQRCode(BatchGenerateQRCodeRequest request);
+
+    /**
+     * 查询批量生成任务状态
+     * @param taskId 任务ID
+     * @return 任务状态（0=处理中,1=已完成,2=失败）
+     */
+    BatchTaskStatusDTO queryBatchTask(String taskId);
+
+    /**
+     * 下载批量生成结果
+     * @param taskId 任务ID
+     * @return ZIP压缩包或PDF文件字节数组
+     */
+    byte[] downloadBatchResult(String taskId);
+
+    /**
+     * 生成点位二维码内容（JSON格式）
+     * @param pointId 点位ID
+     * @param pointCode 点位编号
+     * @return JSON字符串
+     */
+    String generateQRCodeContent(Long pointId, String pointCode);
+
+    /**
+     * 生成校验和（防伪）
+     * @param pointId 点位ID
+     * @param pointCode 点位编号
+     * @return 校验和（MD5前8位）
+     */
+    String generateChecksum(Long pointId, String pointCode);
+
+    /**
+     * 验证二维码内容
+     * @param qrcodeContent 二维码JSON内容
+     * @return 验证结果（true=有效,false=无效）
+     */
+    boolean verifyQRCode(String qrcodeContent);
+}
+```
+
+### 依赖关系
+- **依赖**: `InspectionPointService`、`ZXing库`、`PDFBox库`
+- **被依赖**: 前端点位管理页面、移动端二维码扫描
+
+### 设计说明
+
+#### 二维码内容格式
+
+```json
+{
+  "type": "inspection_point",
+  "pointId": 1001,
+  "pointCode": "P001",
+  "checksum": "a1b2c3d4"
+}
+```
+
+#### 校验和生成规则
+
+```java
+// 校验和 = MD5(pointId + "_" + pointCode + "_" + SECRET_KEY).substring(0, 8)
+private static final String SECRET_KEY = "YOUR_SECRET_KEY_HERE";
+
+public String generateChecksum(Long pointId, String pointCode) {
+    String raw = pointId + "_" + pointCode + "_" + SECRET_KEY;
+    String md5 = DigestUtils.md5Hex(raw);
+    return md5.substring(0, 8);
+}
+```
+
+#### 单个二维码生成逻辑
+
+```java
+@Service
+public class QRCodeServiceImpl implements QRCodeService {
+
+    @Autowired
+    private InspectionPointService pointService;
+
+    private static final String SECRET_KEY = "YOUR_SECRET_KEY_HERE";
+    private static final int QR_CODE_SIZE = 300; // 像素
+
+    @Override
+    public String generateQRCode(Long pointId) {
+        // 1. 查询点位信息
+        InspectionPoint point = pointService.getPointById(pointId);
+        if (point == null) {
+            throw new BusinessException("点位不存在");
+        }
+
+        // 2. 生成二维码内容
+        String content = generateQRCodeContent(pointId, point.getPointCode());
+
+        try {
+            // 3. 使用ZXing生成二维码
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
+            hints.put(EncodeHintType.MARGIN, 1);
+
+            BitMatrix bitMatrix = new MultiFormatWriter().encode(
+                content,
+                BarcodeFormat.QR_CODE,
+                QR_CODE_SIZE,
+                QR_CODE_SIZE,
+                hints
+            );
+
+            // 4. 转换为BufferedImage
+            BufferedImage image = new BufferedImage(QR_CODE_SIZE, QR_CODE_SIZE, BufferedImage.TYPE_INT_RGB);
+            for (int x = 0; x < QR_CODE_SIZE; x++) {
+                for (int y = 0; y < QR_CODE_SIZE; y++) {
+                    image.setRGB(x, y, bitMatrix.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+                }
+            }
+
+            // 5. 添加文字标签（点位名称）
+            Graphics2D graphics = image.createGraphics();
+            graphics.setColor(Color.BLACK);
+            graphics.setFont(new Font("微软雅黑", Font.BOLD, 18));
+            String label = point.getPointName() + " (" + point.getPointCode() + ")";
+            FontMetrics fm = graphics.getFontMetrics();
+            int textWidth = fm.stringWidth(label);
+            graphics.drawString(label, (QR_CODE_SIZE - textWidth) / 2, QR_CODE_SIZE - 10);
+            graphics.dispose();
+
+            // 6. 转换为Base64
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            ImageIO.write(image, "PNG", baos);
+            byte[] imageBytes = baos.toByteArray();
+            return Base64.getEncoder().encodeToString(imageBytes);
+
+        } catch (Exception e) {
+            log.error("二维码生成失败: pointId={}", pointId, e);
+            throw new BusinessException("二维码生成失败");
+        }
+    }
+
+    @Override
+    public String generateQRCodeContent(Long pointId, String pointCode) {
+        String checksum = generateChecksum(pointId, pointCode);
+
+        JSONObject json = new JSONObject();
+        json.put("type", "inspection_point");
+        json.put("pointId", pointId);
+        json.put("pointCode", pointCode);
+        json.put("checksum", checksum);
+
+        return json.toString();
+    }
+
+    @Override
+    public String generateChecksum(Long pointId, String pointCode) {
+        String raw = pointId + "_" + pointCode + "_" + SECRET_KEY;
+        String md5 = DigestUtils.md5Hex(raw);
+        return md5.substring(0, 8);
+    }
+
+    @Override
+    public boolean verifyQRCode(String qrcodeContent) {
+        try {
+            JSONObject json = new JSONObject(qrcodeContent);
+
+            Long pointId = json.getLong("pointId");
+            String pointCode = json.getString("pointCode");
+            String checksum = json.getString("checksum");
+
+            // 重新计算校验和
+            String expectedChecksum = generateChecksum(pointId, pointCode);
+
+            return expectedChecksum.equals(checksum);
+
+        } catch (Exception e) {
+            log.error("二维码验证失败: content={}", qrcodeContent, e);
+            return false;
+        }
+    }
+}
+```
+
+#### 记录上传服务集成
+
+在 `InspectionRecordService` 中添加二维码验证逻辑：
+
+```java
+@Override
+public InspectionRecordDTO createRecord(CreateRecordRequest request) {
+    // 1. 验证任务...
+    InspectionTask task = taskService.getTaskById(request.getTaskId());
+
+    // 2. 验证点位...
+    InspectionRoute route = routeService.getRouteDetail(task.getRouteId());
+
+    // 3. 根据验证方式进行验证 ⭐️ 新增双模式验证
+    if ("NFC".equals(request.getVerificationMethod())) {
+        // NFC验证
+        InspectionPoint point = pointService.getPointById(request.getPointId());
+        if (!point.getNfcUid().equals(request.getNfcUid())) {
+            throw new BusinessException("NFC 卡片不匹配");
+        }
+
+    } else if ("QRCODE".equals(request.getVerificationMethod())) {
+        // 二维码验证
+        if (!qrCodeService.verifyQRCode(request.getQrcodeContent())) {
+            throw new BusinessException("二维码无效或已被篡改");
+        }
+
+        // 验证pointId是否匹配
+        JSONObject json = new JSONObject(request.getQrcodeContent());
+        Long qrPointId = json.getLong("pointId");
+        if (!qrPointId.equals(request.getPointId())) {
+            throw new BusinessException("二维码点位不匹配");
+        }
+    }
+
+    // 4-7. 保存记录、项目结果、更新任务、告警推送...
+}
+```
+
+---
+
 ## 总结
 
-本文档定义了设备巡检管理系统后端的 5 大核心服务组件：
+本文档定义了设备巡检管理系统后端的 **9 大核心服务组件** ⭐️：
 
 1. **用户权限服务组件**: 用户、部门、角色管理，数据权限隔离
 2. **巡检配置服务组件**: 点位、路线、周期、时段管理，配置锁定机制
 3. **任务生成引擎**: 定时任务生成，周期计算，时段展开
-4. **记录管理服务组件**: 记录上传、查询、异常分析
+4. **记录管理服务组件**: 记录上传、查询、异常分析、**双模式验证** ⭐️
 5. **通知推送服务组件**: 任务提醒、异常告警、推送适配器
+6. **暂停管理服务组件** ⭐️: 点位/路线暂停申请、自动恢复
+7. **存储配额服务组件** ⭐️: 租户存储配额管理、文件上传配额检查
+8. **任务快照服务组件** ⭐️: 配置快照创建、离线数据下载
+9. **二维码生成服务组件** ⭐️: 二维码生成、批量生成、PDF打印、校验和验证
 
 这些组件遵循**单一职责原则**，通过**依赖注入**和**事件驱动**实现松耦合，确保系统的可维护性和可扩展性。
+
+**新增组件说明** ⭐️：
+- **暂停管理**：支持维护期间临时停止任务生成，定时任务自动恢复
+- **存储配额**：租户级别存储限制，文件上传前检查配额，防止存储溢出
+- **任务快照**：任务生成时创建配置快照，确保移动端离线巡检的配置一致性
+- **二维码生成**：NFC不可用时的替代验证方案，支持批量生成、PDF打印模板、防伪校验
+

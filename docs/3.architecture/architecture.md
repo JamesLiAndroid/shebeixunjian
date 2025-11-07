@@ -29,7 +29,7 @@ This unified approach combines what would traditionally be separate backend and 
 - ✅ 单体应用架构（Monolith）
 - ✅ Spring MVC 三层架构（Controller - Service - Mapper）
 - ✅ 基于部门的数据权限隔离（MyBatis 拦截器）
-- ✅ 定时任务调度（Quartz）
+- ✅ 定时任务调度（XXL-Job）
 
 **可修改部分**:
 - 业务模块可自由添加（巡检点管理、任务生成等）
@@ -74,10 +74,11 @@ This unified approach combines what would traditionally be separate backend and 
 
 **选择理由**:
 - ✅ **性能优秀**: 支持高并发、复杂查询优化好
-- ✅ **JSON 支持**: 原生支持 JSONB 类型，适合存储巡查项目配置等非结构化数据
+- ✅ **类型丰富**: 支持数组、枚举等多种数据类型
 - ✅ **全文检索**: 内置全文检索功能，支持中文分词
 - ✅ **开源社区活跃**: 长期支持版本（LTS），生态成熟
 - ✅ **国产数据库兼容**: 人大金仓 KingbaseES V8 基于 PostgreSQL，达梦 DM8 也支持 PostgreSQL 模式
+- ✅ **多数据源友好**: 易于配置主从数据库、读写分离
 
 **版本**: PostgreSQL 14+（LTS 版本）
 
@@ -193,15 +194,17 @@ This unified approach combines what would traditionally be separate backend and 
 #### 2. PostgreSQL 的选择理由
 
 **技术优势**:
-- ✅ **JSONB 支持**: 巡查项目配置（3 种类型：状态型、数值型、文本型）使用 JSONB 存储，灵活且高效
-- ✅ **数组类型**: 支持原生数组类型，适合存储巡检点的巡查项目列表
+- ✅ **表结构清晰**: 巡查项目配置（3 种类型：状态型、数值型、文本型）使用独立字段存储，SQL 查询友好
+- ✅ **数组类型**: 支持原生数组类型，适合存储某些枚举列表
 - ✅ **复杂查询**: 支持 CTE（公用表表达式）、窗口函数，适合任务生成算法的复杂查询
 - ✅ **全文检索**: 内置 tsvector 和 tsquery，支持中文分词（使用 zhparser 插件）
+- ✅ **多数据源支持**: 方便配置主从分离、读写分离架构
 
 **业务场景匹配**:
-- 巡查项目配置使用 JSONB 存储（`{"type": "numeric", "min": 60.0, "max": 80.0, "unit": "℃"}`）
+- 巡查项目配置使用独立字段存储（minValue、maxValue、unit、options），便于 SQL 查询和统计
 - 任务生成算法需要复杂日期计算和批量插入（PostgreSQL 的 COPY 性能优秀）
 - 巡检记录查询需要全文检索（备注、跳检理由搜索）
+- 支持逻辑删除（deleted 字段）和逻辑外键设计
 
 **国产数据库兼容性**:
 - 人大金仓 KingbaseES V8 基于 PostgreSQL 9.6+，兼容性 ≥ 95%
@@ -277,7 +280,7 @@ This unified approach combines what would traditionally be separate backend and 
 - **前后端分离**：Web 前端（Vue 3 SPA）静态资源部署到 Nginx 或 CDN，通过 RESTful API 与后端通信，支持动态路由和权限控制
 - **离线优先移动端**：uni-app 开发的 Android APP 支持完全离线巡检，本地 SQLite 存储数据，网络恢复后自动同步到服务器
 - **NFC 硬件集成**：移动端通过 NFC 读卡验证巡检点位置，确保巡检真实性（防止作弊）
-- **任务生成引擎**：基于 Quartz 定时调度，每日凌晨自动根据巡检周期规则生成当天任务，支持 5 种周期类型（每几天/每几周/每几月/临时/定期）
+- **任务生成引擎**：基于 XXL-Job 定时调度，每日凌晨自动根据巡检周期规则生成当天任务，支持 5 种周期类型（每几天/每几周/每几月/临时/定期）
 
 **技术集成点**：
 - **认证授权**：前端和移动端使用 Sa-Token 生成的 JWT token，统一的 token 验证机制
@@ -310,7 +313,7 @@ This unified approach combines what would traditionally be separate backend and 
 ├── 应用服务器
 │   ├── ruoyi-flex-backend (Spring Boot JAR)
 │   ├── nginx (前端静态资源)
-│   └── quartz-scheduler (内嵌定时任务)
+│   └── xxl-job-admin (定时任务管理)
 ├── 数据存储
 │   ├── PostgreSQL 14+ (主数据库)
 │   └── Redis 7.x (缓存/Session/分布式锁)
@@ -423,7 +426,7 @@ graph TB
         C2[Service层<br/>业务逻辑<br/>任务生成引擎]
         C3[Mapper层<br/>MyBatis-Flex<br/>数据访问]
         C4[横切关注点<br/>Sa-Token认证<br/>数据权限过滤<br/>操作日志]
-        C5[定时任务<br/>Quartz调度器<br/>任务生成/提醒]
+        C5[定时任务<br/>XXL-Job调度器<br/>任务生成/提醒]
     end
 
     subgraph "数据存储层"
@@ -480,7 +483,7 @@ graph TB
    - Service 层：核心业务逻辑（任务生成引擎、数据同步、配置锁定）
    - Mapper 层：MyBatis-Flex 数据访问，支持多数据库
    - 横切关注点：Sa-Token 认证、数据权限过滤、操作日志 AOP
-   - 定时任务：Quartz 调度任务生成、推送提醒
+   - 定时任务：XXL-Job 调度任务生成、推送提醒
 
 4. **数据存储层**：
    - PostgreSQL：主数据库，存储所有业务数据
@@ -648,10 +651,12 @@ public class InspectionPointService {
 | **ORM 框架** | MyBatis-Flex | 1.x | 对象关系映射 | 高性能、SQL 灵活、支持多数据库（PostgreSQL/达梦/人大金仓），优于 JPA |
 | **认证授权** | Sa-Token | 1.x | 身份认证和权限控制 | 轻量级、简单易用、支持 JWT、RBAC 支持，优于 Spring Security（配置复杂） |
 | **API 风格** | RESTful API | - | HTTP API 设计风格 | 成熟稳定、工具链完善、适合前后端分离架构 |
-| **定时任务** | Quartz | 2.x | 定时任务调度 | 任务生成引擎、推送提醒定时触发，单机部署够用（XXL-Job 适合分布式） |
-| **数据库** | PostgreSQL | 14+ LTS | 主数据库 | JSONB 支持（巡查项目配置）、性能优秀、全文检索、信创兼容（人大金仓/达梦） |
+| **定时任务** | XXL-Job | 2.x | 分布式定时任务调度 | 任务生成引擎、推送提醒定时触发，支持可视化管理、任务监控、失败重试 |
+| **数据库** | PostgreSQL | 14+ LTS | 主数据库 | 传统表结构设计、性能优秀、全文检索、信创兼容（人大金仓/达梦） |
 | **缓存** | Redis | 7.x | 缓存和分布式锁 | Session 缓存、数据字典缓存、分布式锁，成熟稳定 |
 | **文件存储** | 本地文件系统 | - | 图片/视频存储（MVP） | 简单易用，Phase 2 迁移到 MinIO/OSS |
+| **二维码生成** | ZXing | 3.5.0 | 点位二维码生成 ⭐ | 成熟稳定、支持多种格式、Java标准二维码库 |
+| **PDF 生成** | PDFBox | 2.0.27 | 二维码打印模板 ⭐ | Apache 开源、功能强大、支持中文字体嵌入 |
 | **对象存储（可选）** | MinIO | Latest | 对象存储（私有化） | 兼容 S3 API、开源、私有化部署友好 |
 | **前端语言** | TypeScript | 5.x | 前端类型安全语言 | 类型安全、代码可维护性高、与 Vue 3 配合良好 |
 | **前端框架** | Vue 3 | 3.x | 前端 UI 框架 | Composition API、性能优秀、生态丰富 |
@@ -668,6 +673,7 @@ public class InspectionPointService {
 | **移动端 UI** | uView UI | 3.x | uni-app UI 组件库 | 组件丰富、uni-app 生态成熟 |
 | **移动端本地存储** | uni-storage + uni-sqlite | - | 离线数据存储 | SQLite 插件支持离线巡检数据存储 |
 | **NFC 插件** | uni-nfc | Latest | NFC 读卡功能 | 第三方插件，支持 Android NFC API |
+| **二维码扫描** | ZXing (uni-app) | 4.3.0 | 二维码扫描功能 ⭐ | 相机扫描二维码，NFC替代方案，com.journeyapps:zxing-android-embedded |
 | **后端测试** | JUnit 5 + Mockito | 5.x + 5.x | 单元测试框架 | Java 标准测试框架、Mock 框架 |
 | **前端测试** | Vitest | Latest | 前端单元测试 | Vite 原生支持、与 Vue 3 配合良好 |
 | **E2E 测试** | 手动测试 | - | 端到端测试（MVP） | MVP 阶段手动测试，Phase 2 自动化（Playwright） |
@@ -702,9 +708,9 @@ public class InspectionPointService {
   - ❌ Spring Security: 配置复杂、学习曲线陡峭
 
 **定时任务选择**：
-- **Quartz vs XXL-Job**:
-  - ✅ Quartz: 单机部署够用（MVP），内嵌到 Spring Boot
-  - ❌ XXL-Job: 分布式调度（Phase 2 需要）
+- **XXL-Job vs Quartz**:
+  - ✅ XXL-Job: 分布式调度、任务管理界面、执行日志、任务依赖
+  - ❌ Quartz: 功能简单、缺少可视化管理、不支持分布式
 
 ---
 
@@ -712,12 +718,13 @@ public class InspectionPointService {
 
 **PostgreSQL 14+ vs MySQL 8.0**：
 - ✅ **PostgreSQL 优势**:
-  - JSONB 原生支持（巡查项目配置：`{"type": "numeric", "min": 60.0, "max": 80.0, "unit": "℃"}`）
-  - 数组类型支持（巡检点的巡查项目列表）
+  - 表结构清晰，字段类型丰富（支持数组、枚举等）
   - CTE（公用表表达式）和窗口函数（任务生成算法）
   - 全文检索（tsvector + tsquery + zhparser 中文分词）
+  - 多数据源配置友好，易于实现读写分离
+  - 逻辑外键设计灵活，程序可控
 - ❌ **MySQL 劣势**:
-  - JSON 支持较弱（无 JSONB）
+  - 字段类型相对受限
   - 复杂查询性能不如 PostgreSQL
   - 全文检索中文支持差
 
@@ -825,7 +832,7 @@ graph LR
     subgraph "后端技术栈"
         B1[Spring Boot 3.2] --> B2[MyBatis-Flex]
         B1 --> B3[Sa-Token]
-        B1 --> B4[Quartz]
+        B1 --> B4[XXL-Job]
         B5[JDK 21] --> B1
     end
 
@@ -885,9 +892,11 @@ graph LR
 1. **类型安全**: 所有模型使用 TypeScript 接口定义，确保前后端类型一致
 2. **可序列化**: 所有模型支持 JSON 序列化/反序列化（前后端数据交换）
 3. **数据库映射**: 后端模型通过 MyBatis-Flex 映射到 PostgreSQL 表
-4. **关系明确**: 使用外键和关联关系清晰定义实体间依赖
-5. **审计字段**: 所有业务表包含审计字段（createTime, updateTime, createBy, updateBy）
-6. **传统表关联优先**: 考虑到并发量不大，优先使用传统的表关联方式而非 JSONB，保持数据结构清晰
+4. **逻辑外键**: 使用逻辑外键而非物理外键，由程序控制数据完整性
+5. **逻辑删除**: 所有业务表包含 deleted 字段（0=未删除 1=已删除），不进行物理删除
+6. **审计字段**: 所有业务表包含审计字段（createTime, updateTime, createBy, updateBy）
+7. **传统表关联优先**: 考虑到并发量不大，优先使用传统的表关联方式，保持数据结构清晰
+8. **多数据源支持**: 支持主从数据库配置，读写分离
 
 ---
 
@@ -896,6 +905,7 @@ graph LR
 系统包含以下核心数据模型，按业务领域分类：
 
 #### 1. 用户权限域 (User & Permission Domain)
+- **Tenant**: 租户信息 ⭐️ 新增（MVP阶段最小化实现）
 - **User**: 用户信息
 - **Department**: 部门信息（数据隔离依据）
 - **Role**: 角色信息（RBAC）
@@ -903,15 +913,17 @@ graph LR
 #### 2. 巡检配置域 (Inspection Configuration Domain)
 - **InspectionPoint**: 巡检点位
 - **InspectionItem**: 巡查项目（点位的检查项）
-- **InspectionTimePeriod**: 时段定义 ⭐️ 新增
-- **InspectionTimeSlot**: 时段信息 ⭐️ 新增
+- **InspectionTimePeriod**: 时段定义 ⭐️
+- **InspectionTimeSlot**: 时段信息 ⭐️
 - **InspectionRoute**: 巡检路线
 - **InspectionCycle**: 巡检周期规则
 
 #### 3. 巡检执行域 (Inspection Execution Domain)
+- **InspectionSuspension**: 暂停管理 ⭐️ 新增
 - **InspectionTask**: 巡检任务（由周期规则生成）
+- **InspectionTaskSnapshot**: 任务配置快照 ⭐️ 新增
 - **InspectionRecord**: 巡检记录（巡检员执行结果）
-- **InspectionItemResult**: 巡查项目结果 ⭐️ 新增（原 JSONB 改为独立表）
+- **InspectionItemResult**: 巡查项目结果 ⭐️ 独立表设计
 
 #### 4. 通知域 (Notification Domain)
 - **Notification**: 推送通知记录
@@ -920,7 +932,73 @@ graph LR
 
 ### 1. 用户权限域数据模型
 
-#### 1.1 User（用户）
+#### 1.1 Tenant（租户）⭐️ 新增（MVP阶段最小化实现）
+
+**用途**: 存储租户信息，支持 SaaS 多租户模式（MVP 阶段仅创建单个默认租户）
+
+**TypeScript 接口定义**:
+```typescript
+/**
+ * 租户信息
+ */
+interface Tenant {
+  /** 租户ID（主键） */
+  tenantId: number;
+
+  /** 租户名称 */
+  tenantName: string;
+
+  /** 租户编码（唯一） */
+  tenantCode: string;
+
+  /** 联系人姓名 */
+  contactName?: string;
+
+  /** 联系电话 */
+  contactPhone?: string;
+
+  /** 联系邮箱 */
+  contactEmail?: string;
+
+  /** 存储配额（字节，默认10GB） */
+  storageQuota: number;
+
+  /** 已用存储（字节） */
+  storageUsed: number;
+
+  /** 过期日期（可为空表示永久） */
+  expireDate?: string; // ISO 8601 日期格式
+
+  /** 租户状态（0=正常 1=停用 2=过期） */
+  status: 0 | 1 | 2;
+
+  /** 创建时间 */
+  createTime: string; // ISO 8601 格式
+
+  /** 更新时间 */
+  updateTime: string;
+
+  /** 创建人ID */
+  createBy?: number;
+
+  /** 更新人ID */
+  updateBy?: number;
+}
+```
+
+**MVP 阶段实现说明**:
+- **最小化实现**: 仅创建表结构和默认租户（tenantId=1），不实现完整的多租户隔离
+- **应用配置**: 在 `application.yml` 中硬编码 `tenant.id=1`
+- **存储配额**: 支持存储配额管理和检查（文件上传时验证）
+- **Phase 2 扩展**: 后续版本将实现完整的多租户功能（租户切换、数据隔离、租户管理后台）
+
+**关系**:
+- 拥有多个 **Department**（1:N）
+- 拥有多个 **User**（1:N）
+
+---
+
+#### 1.2 User（用户）
 
 **用途**: 存储系统用户信息，支持三种角色（超级管理员、部门管理员、巡检员）
 
@@ -1221,8 +1299,9 @@ interface InspectionItem {
 - 对应多个 **InspectionItemResult**（1:N）
 
 **设计说明**:
-- ⚠️ **取消 JSONB 存储**：将 itemConfig 拆分为独立字段（minValue/maxValue/unit/options），便于 SQL 查询和维护
+- ⚠️ **独立字段存储**：将 itemConfig 拆分为独立字段（minValue/maxValue/unit/options），便于 SQL 查询和维护
 - 不同类型使用不同字段：status 类型使用 options，numeric 类型使用 minValue/maxValue/unit，text 类型不使用配置字段
+- 支持逻辑删除：deleted 字段标记删除状态
 
 ---
 
@@ -1515,7 +1594,109 @@ interface InspectionCycle {
 
 ### 3. 巡检执行域数据模型
 
-#### 3.1 InspectionTask（巡检任务）
+#### 3.1 InspectionSuspension（暂停管理）⭐️ 新增
+
+**用途**: 管理点位或路线的暂停状态，暂停期间不生成巡检任务
+
+**TypeScript 接口定义**:
+```typescript
+/**
+ * 暂停类型枚举
+ */
+enum SuspensionType {
+  /** 点位暂停 */
+  POINT = 'point',
+  /** 路线暂停 */
+  ROUTE = 'route'
+}
+
+/**
+ * 暂停状态枚举
+ */
+enum SuspensionStatus {
+  /** 暂停中 */
+  ACTIVE = 0,
+  /** 已恢复 */
+  RECOVERED = 1,
+  /** 已取消 */
+  CANCELLED = 2
+}
+
+/**
+ * 暂停管理
+ */
+interface InspectionSuspension {
+  /** 暂停单ID（主键） */
+  suspensionId: number;
+
+  /** 暂停类型（point=点位暂停 route=路线暂停） */
+  suspensionType: SuspensionType;
+
+  /** 关联点位ID（suspensionType=point时使用） */
+  pointId?: number;
+
+  /** 关联点位信息 */
+  point?: InspectionPoint;
+
+  /** 关联路线ID（suspensionType=route时使用） */
+  routeId?: number;
+
+  /** 关联路线信息 */
+  route?: InspectionRoute;
+
+  /** 所属部门ID */
+  deptId: number;
+
+  /** 所属部门名称 */
+  deptName?: string;
+
+  /** 暂停理由 */
+  suspensionReason: string;
+
+  /** 暂停开始时间 */
+  startTime: string; // ISO 8601
+
+  /** 预计结束时间（可为空表示长期暂停） */
+  estimatedEndTime?: string;
+
+  /** 实际结束时间（恢复时填写） */
+  actualEndTime?: string;
+
+  /** 暂停状态（0=暂停中 1=已恢复 2=已取消） */
+  status: SuspensionStatus;
+
+  /** 恢复备注 */
+  recoveryNote?: string;
+
+  /** 创建时间 */
+  createTime: string;
+
+  /** 更新时间 */
+  updateTime: string;
+
+  /** 创建人ID */
+  createBy?: number;
+
+  /** 更新人ID */
+  updateBy?: number;
+}
+```
+
+**关系**:
+- 可关联一个 **InspectionPoint**（N:1，可选）
+- 可关联一个 **InspectionRoute**（N:1，可选）
+- 属于一个 **Department**（N:1）
+
+**业务逻辑**:
+- **点位暂停**: suspensionType='point'，填写 pointId，该点位在暂停期间不生成任务
+- **路线暂停**: suspensionType='route'，填写 routeId，该路线在暂停期间不生成任务
+- **暂停期间判断**: 任务生成引擎在生成任务时，检查该点位/路线是否有状态为"暂停中"(status=0)的暂停单
+- **自动恢复**: 定时任务检查 estimatedEndTime，自动将已到期的暂停单更新为"已恢复"状态
+- **手动恢复**: 管理员可手动设置 actualEndTime 和 recoveryNote，将状态更新为"已恢复"
+
+---
+
+#### 3.2 InspectionTask（巡检任务）
 
 **用途**: 由周期规则自动生成的每日巡检任务，分配给巡检员执行
 
@@ -1609,7 +1790,94 @@ interface InspectionTask {
 
 ---
 
-#### 3.2 InspectionRecord（巡检记录）
+#### 3.3 InspectionTaskSnapshot（任务配置快照）⭐️ 新增
+
+**用途**: 任务生成时保存配置快照（JSONB格式），确保配置修改不影响已生成的任务
+
+**TypeScript 接口定义**:
+```typescript
+/**
+ * 任务配置快照
+ */
+interface InspectionTaskSnapshot {
+  /** 快照ID（主键） */
+  snapshotId: number;
+
+  /** 关联任务ID（一对一关系） */
+  taskId: number;
+
+  /** 路线配置快照 */
+  routeSnapshot: {
+    routeId: number;
+    routeName: string;
+    routeCode: string;
+    deptId: number;
+  };
+
+  /** 点位列表快照（按顺序，包含巡查项目） */
+  pointsSnapshot: Array<{
+    pointId: number;
+    pointName: string;
+    pointCode: string;
+    nfcUid: string;
+    location: string;
+    orderNum: number;
+    inspectionItems: Array<{
+      itemId: number;
+      itemName: string;
+      itemType: 'status' | 'numeric' | 'text';
+      options?: string; // 状态型使用
+      minValue?: number; // 数值型使用
+      maxValue?: number; // 数值型使用
+      unit?: string; // 数值型使用
+      required: 0 | 1;
+      orderNum: number;
+    }>;
+  }>;
+
+  /** 时段配置快照（可为空） */
+  timePeriodSnapshot?: {
+    periodId: number;
+    periodName: string;
+    timeSlots: Array<{
+      slotId: number;
+      startTime: string;
+      endTime: string;
+      isCrossDay: 0 | 1;
+    }>;
+  };
+
+  /** 周期规则快照 */
+  cycleSnapshot: {
+    cycleId: number;
+    cycleName: string;
+    cycleType: 'daily' | 'weekly' | 'monthly' | 'temporary' | 'specific';
+    interval?: number;
+    weekdays?: string;
+    monthDays?: string;
+    specificDates?: string;
+    effectiveStartDate: string;
+    effectiveEndDate?: string;
+  };
+
+  /** 创建时间（快照创建时间） */
+  createdAt: string; // ISO 8601
+}
+```
+
+**关系**:
+- 属于一个 **InspectionTask**（1:1）
+
+**业务逻辑**:
+- **快照创建时机**: 任务生成引擎在创建任务时，同时创建配置快照
+- **快照用途**: 移动端下载任务时获取快照数据，确保巡检时使用的配置与任务生成时一致
+- **配置修改隔离**: 后续对路线、点位、巡查项目的配置修改不会影响已生成的任务
+- **快照删除**: 任务删除时级联删除对应的快照记录
+- **JSONB优势**: 利用 PostgreSQL JSONB 类型存储结构化数据，支持 JSON 查询和索引
+
+---
+
+#### 3.4 InspectionRecord（巡检记录）
 
 **用途**: 巡检员对每个点位的巡检结果记录
 
@@ -1640,8 +1908,14 @@ interface InspectionRecord {
   /** 巡检员姓名 */
   inspectorName?: string;
 
-  /** NFC 签到 UID（验证巡检真实性） */
-  nfcUid: string;
+  /** 验证方式（NFC=NFC验证，QRCODE=二维码验证） ⭐ 新增 */
+  verificationMethod: 'NFC' | 'QRCODE';
+
+  /** NFC 签到 UID（NFC模式时使用） */
+  nfcUid?: string;
+
+  /** 二维码原始内容（二维码模式时使用，JSON字符串，用于追溯） ⭐ 新增 */
+  qrcodeContent?: string;
 
   /** 巡检时间 */
   inspectionTime: string; // ISO 8601
@@ -1682,7 +1956,9 @@ interface InspectionRecord {
 - 包含多个 **InspectionItemResult**（1:N）
 
 **设计说明**:
-- ⚠️ **取消 JSONB 存储**：将 itemResults 改为单独的关联表 InspectionItemResult
+- ⚠️ **独立关联表**：itemResults 使用独立关联表 InspectionItemResult 存储，便于查询和统计
+- 支持逻辑删除：deleted 字段标记删除状态
+- 使用逻辑外键：taskId、pointId、inspectorId 为逻辑外键，程序层面保证数据一致性
 
 ---
 
@@ -1730,8 +2006,9 @@ interface InspectionItemResult {
 - 关联一个 **InspectionItem**（N:1）
 
 **设计说明**:
-- ⚠️ **新增独立表**：原 InspectionRecord.itemResults (JSONB) 改为独立表，便于 SQL 查询和统计
+- ⚠️ **独立表设计**：便于 SQL 查询和统计分析
 - 支持按项目类型、异常状态等维度查询分析
+- 使用逻辑外键：recordId、itemId 为逻辑外键
 
 ---
 
@@ -1998,7 +2275,7 @@ erDiagram
 
 ### 数据模型设计决策
 
-#### 1. **为什么使用传统表关联而非 JSONB？**
+#### 1. **为什么使用传统表关联？**
 
 **决策**: InspectionItem、InspectionCycle、InspectionRecord 均使用传统字段/关联表，不使用 JSONB
 
@@ -2009,14 +2286,69 @@ erDiagram
 - ✅ **扩展性**: 新增字段通过 ALTER TABLE 即可，无需改动应用代码
 - ✅ **维护简单**: DBA 和运维人员更熟悉传统表结构，降低维护成本
 
-**替代方案**: 使用 JSONB 存储配置数据（itemConfig、cycleConfig、itemResults）
-- ❌ 查询复杂：需要使用 PostgreSQL JSONB 操作符（->、->>、@>），学习成本高
-- ❌ 索引限制：JSONB 字段索引效率低于普通字段索引
-- ❌ 类型不安全：JSONB 内部字段类型依赖应用层校验，数据库无法强制
+---
+
+#### 2. **为什么使用逻辑外键而非物理外键？**
+
+**决策**: 所有表关联使用逻辑外键，程序层面保证数据完整性
+
+**理由**:
+- ✅ **灵活性高**: 删除和更新操作不受物理外键约束限制
+- ✅ **性能优化**: 避免外键检查带来的性能开销
+- ✅ **多数据源友好**: 跨数据源时物理外键无法生效，逻辑外键更灵活
+- ✅ **程序可控**: 业务逻辑层控制数据一致性，可根据需求灵活处理
+- ✅ **支持逻辑删除**: 逻辑删除情况下物理外键会失效
+
+**实现方式**:
+- 在业务代码中校验关联数据存在性
+- 使用索引优化关联查询性能（保留关联字段的索引）
+- 定期数据一致性检查任务
 
 ---
 
-#### 2. **为什么新增 InspectionTimePeriod 和 InspectionTimeSlot？**
+#### 3. **为什么使用逻辑删除？**
+
+**决策**: 所有业务表包含 deleted 字段，使用逻辑删除而非物理删除
+
+**理由**:
+- ✅ **数据可恢复**: 误删除数据可以恢复
+- ✅ **审计追溯**: 保留完整的数据历史记录
+- ✅ **关联数据安全**: 避免级联删除导致的数据丢失
+- ✅ **统计分析**: 可以统计删除数据的趋势和规律
+
+**实现方式**:
+```sql
+-- 所有业务表添加 deleted 字段
+deleted SMALLINT DEFAULT 0 NOT NULL  -- 0=未删除 1=已删除
+
+-- 查询时过滤已删除数据
+SELECT * FROM inspection_point WHERE deleted = 0;
+
+-- 删除操作改为更新
+UPDATE inspection_point SET deleted = 1, update_time = NOW() WHERE point_id = ?;
+```
+
+---
+
+#### 4. **为什么支持多数据源配置？**
+
+**决策**: 系统支持主从数据库配置，实现读写分离
+
+**理由**:
+- ✅ **读写分离**: 查询操作使用从库，减轻主库压力
+- ✅ **高可用**: 主库故障时可切换到从库
+- ✅ **性能优化**: 大量查询场景下提升系统性能
+- ✅ **扩展性**: 为后续分库分表做准备
+
+**实现方式**:
+- 使用 MyBatis-Flex 的多数据源支持
+- 配置主库（master）和从库（slave）
+- 读操作自动路由到从库，写操作路由到主库
+- 使用 `@DS("slave")` 注解指定数据源
+
+---
+
+#### 5. **为什么新增 InspectionTimePeriod 和 InspectionTimeSlot？**
 
 **决策**: 新增两层时段定义结构（时段定义 + 时段信息），**时段绑定在巡检路线而非巡检周期**
 
@@ -2036,7 +2368,7 @@ erDiagram
 
 ---
 
-#### 3. **为什么 InspectionCycle 是可复用配置？**
+#### 6. **为什么 InspectionCycle 是可复用配置？**
 
 **决策**: InspectionCycle 不属于特定路线，是独立的可复用配置实体
 
@@ -2066,7 +2398,7 @@ erDiagram
 
 ---
 
-#### 4. **为什么 InspectionItemResult 单独建表？**
+#### 7. **为什么 InspectionItemResult 单独建表？**
 
 **决策**: 将 InspectionRecord.itemResults (JSONB) 改为独立表 InspectionItemResult
 
@@ -2082,7 +2414,7 @@ erDiagram
 
 ---
 
-#### 5. **为什么周期配置使用多个字段而非 JSONB？**
+#### 8. **为什么周期配置使用多个字段而非 JSONB？**
 
 **决策**: InspectionCycle 使用 interval/weekdays/monthDays/specificDates/startDate/endDate 独立字段
 
@@ -2100,12 +2432,12 @@ erDiagram
 
 ---
 
-#### 6. **为什么使用 lockCount 字段？**
+#### 9. **为什么使用 lockCount 字段？**
 
 **决策**: InspectionPoint 和 InspectionRoute 表增加 lockCount 字段
 
 **理由**:
-- ✅ **配置锁定**: 任务生成后，离线巡检员读取的配置可能与服务器不一致，锁定机制防止配置修改
+- ✅ **配置锁定**: 任务生成后,离线巡检员读取的配置可能与服务器不一致，锁定机制防止配置修改
 - ✅ **计数机制**: 多个任务引用同一路线/点位，lockCount 计数器记录引用次数，所有任务完成后才解锁
 - ✅ **简单高效**: 无需额外的锁表，一个整数字段即可实现
 
@@ -2116,7 +2448,7 @@ erDiagram
 
 ---
 
-#### 7. **为什么使用 syncStatus 字段？**
+#### 10. **为什么使用 syncStatus 字段？**
 
 **决策**: InspectionRecord.syncStatus 字段（0=未同步 1=已同步）
 
@@ -2298,6 +2630,9 @@ Content-Type: application/json
 | 2002 | NFC 卡片 UID 已存在 | 提示卡片已绑定其他点位 |
 | 3001 | 任务已过期 | 提示任务已过期，无法执行 |
 | 3002 | 任务已完成 | 提示任务已完成，无法重复提交 |
+| 4001 | 存储配额不足 ⭐️ | 提示存储空间不足，请清理文件或联系管理员扩容 |
+| 4002 | 文件大小超出限制 ⭐️ | 提示文件过大（图片最大5MB，视频最大50MB） |
+| 4003 | 文件类型不支持 ⭐️ | 提示仅支持指定格式的文件 |
 
 ---
 
@@ -2402,9 +2737,85 @@ Content-Type: application/json
 }
 ```
 
+**2.3 获取点位二维码** ⭐ 新增
+
+```http
+GET /api/v1/inspection/points/{id}/qrcode
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "获取成功",
+  "data": {
+    "pointId": 1,
+    "pointCode": "DL-001",
+    "qrcodeBase64": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA..."
+  }
+}
+```
+
+**2.4 下载点位二维码图片** ⭐ 新增
+
+```http
+GET /api/v1/inspection/points/{id}/qrcode/download
+Authorization: Bearer {token}
+```
+
+**响应**：PNG 图片文件流（400x450px，包含点位信息和二维码）
+
+**2.5 批量生成点位二维码** ⭐ 新增
+
+```http
+POST /api/v1/inspection/points/qrcode/batch
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "pointIds": [1, 2, 3, 4, 5],
+  "format": "zip"  // zip(图片打包) 或 pdf(打印模板)
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "任务已创建",
+  "data": {
+    "taskId": "task_12345",
+    "status": "processing"  // processing(处理中) / completed(完成) / failed(失败)
+  }
+}
+```
+
+**2.6 查询批量生成进度** ⭐ 新增
+
+```http
+GET /api/v1/inspection/points/qrcode/batch/{taskId}
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "taskId": "task_12345",
+    "status": "completed",
+    "total": 10,
+    "completed": 10,
+    "downloadUrl": "/api/files/download/qrcode_batch_20250115.zip"
+  }
+}
+```
+
 ---
 
-#### 2.5 巡检路线管理 API
+#### 2.7 巡检路线管理 API
 
 **说明**：巡检路线是时段定义和周期规则的载体，通过 periodId 绑定时段，通过 cycleId 引用周期规则
 
@@ -2657,9 +3068,326 @@ Content-Type: application/json
 
 ---
 
-#### 5. 巡检记录管理 API
+#### 4.5 暂停管理 API ⭐️ 新增
 
-**5.1 新增巡检记录**
+**说明**：点位或路线暂停功能,用于维护期间临时停止巡检任务生成
+
+**4.5.1 创建暂停申请**
+
+```http
+POST /api/v1/inspection/suspensions
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "suspensionType": "point",
+  "pointId": 1,
+  "suspensionReason": "设备维护中",
+  "startTime": "2025-01-15T08:00:00Z",
+  "estimatedEndTime": "2025-01-16T18:00:00Z"
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "暂停创建成功",
+  "data": {
+    "suspensionId": 1,
+    "status": 0
+  }
+}
+```
+
+**说明**：
+- `suspensionType`: "point" 表示点位暂停, "route" 表示路线暂停
+- 点位暂停时传入 `pointId`, 路线暂停时传入 `routeId`
+- 任务生成引擎会在生成任务前检查是否存在 `status=0`(暂停中)的记录,存在则跳过该点位/路线
+
+**4.5.2 恢复暂停**
+
+```http
+PUT /api/v1/inspection/suspensions/{id}/recover
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "recoveryNote": "设备维护完成,恢复正常巡检"
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "恢复成功",
+  "data": {
+    "suspensionId": 1,
+    "status": 1,
+    "actualEndTime": "2025-01-16T16:30:00Z"
+  }
+}
+```
+
+**说明**：
+- 手动恢复时设置 `actualEndTime` 为当前时间, `status` 更新为 1(已恢复)
+- 系统会在定时任务中检查 `estimatedEndTime` 已过期的记录,自动恢复
+
+**4.5.3 查询暂停列表**
+
+```http
+GET /api/v1/inspection/suspensions?pageNum=1&pageSize=10&status=0
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "total": 5,
+    "rows": [
+      {
+        "suspensionId": 1,
+        "suspensionType": "point",
+        "pointId": 1,
+        "pointName": "一楼东侧配电室",
+        "suspensionReason": "设备维护中",
+        "startTime": "2025-01-15T08:00:00Z",
+        "estimatedEndTime": "2025-01-16T18:00:00Z",
+        "status": 0,
+        "createTime": "2025-01-15T07:00:00Z",
+        "createBy": 1,
+        "createByName": "张三"
+      }
+    ]
+  }
+}
+```
+
+---
+
+#### 5. 巡检任务管理 API
+
+**5.1 查询巡检任务列表**
+
+```http
+GET /api/v1/inspection/tasks?pageNum=1&pageSize=10&taskStatus=0&taskDate=2025-01-15
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "total": 20,
+    "rows": [
+      {
+        "taskId": 1,
+        "routeId": 1,
+        "routeName": "生产车间巡检路线",
+        "taskDate": "2025-01-15",
+        "slotId": 1,
+        "slotDisplayTime": "08:00-16:00",
+        "assignedInspectorId": 5,
+        "assignedInspectorName": "李四",
+        "taskStatus": 0,
+        "completedPointCount": 0,
+        "totalPointCount": 5,
+        "createTime": "2025-01-15T00:05:00Z"
+      }
+    ]
+  }
+}
+```
+
+**说明**：
+- `taskStatus`: 0=待执行, 1=执行中, 2=已完成, 3=已跳检, 4=已过期
+
+**5.2 手动生成任务** ⭐️ 新增
+
+```http
+POST /api/v1/inspection/tasks/manual
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "routeId": 1,
+  "taskDate": "2025-01-15",
+  "assignedInspectorId": 5,
+  "remark": "临时增加的巡检任务"
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "任务生成成功",
+  "data": {
+    "generatedTaskIds": [101, 102, 103],
+    "taskCount": 3,
+    "message": "已为路线【生产车间巡检路线】生成3个时段任务"
+  }
+}
+```
+
+**说明**：
+- 手动生成任务,不受周期规则限制
+- 如果路线绑定了时段定义,会为每个时段生成一个任务
+- 生成任务时会创建配置快照,锁定路线和点位配置
+
+**5.3 任务分配**
+
+```http
+PUT /api/v1/inspection/tasks/{id}/assign
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "assignedInspectorId": 5
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "分配成功",
+  "data": {
+    "taskId": 1,
+    "assignedInspectorId": 5,
+    "assignedInspectorName": "李四"
+  }
+}
+```
+
+**5.4 批量分配任务**
+
+```http
+POST /api/v1/inspection/tasks/batch-assign
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "taskIds": [1, 2, 3],
+  "assignedInspectorId": 5
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "批量分配成功",
+  "data": {
+    "successCount": 3,
+    "failedCount": 0
+  }
+}
+```
+
+**5.5 任务跳检** ⭐️ 新增
+
+```http
+PUT /api/v1/inspection/tasks/{id}/skip
+Authorization: Bearer {token}
+Content-Type: application/json
+
+{
+  "skipReason": "设备故障无法巡检"
+}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "跳检成功",
+  "data": {
+    "taskId": 1,
+    "taskStatus": 3,
+    "skipTime": "2025-01-15T10:30:00Z"
+  }
+}
+```
+
+**说明**：
+- 跳检后任务状态变为 3(已跳检)
+- 跳检原因会记录在任务中
+- 跳检后会解锁路线和点位配置
+
+**5.6 获取任务配置快照**
+
+```http
+GET /api/v1/inspection/tasks/{id}/snapshot
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "snapshotId": 1,
+    "taskId": 1,
+    "routeSnapshot": {
+      "routeId": 1,
+      "routeName": "生产车间巡检路线",
+      "routeCode": "ROUTE-001"
+    },
+    "pointsSnapshot": [
+      {
+        "pointId": 1,
+        "pointName": "一楼东侧配电室",
+        "pointCode": "DL-001",
+        "nfcUid": "04:5A:6B:C2:D3:E4:80",
+        "orderNum": 1,
+        "inspectionItems": [
+          {
+            "itemId": 1,
+            "itemName": "设备温度",
+            "itemType": "numeric",
+            "minValue": 60,
+            "maxValue": 80,
+            "unit": "℃",
+            "required": 1,
+            "orderNum": 1
+          }
+        ]
+      }
+    ],
+    "timePeriodSnapshot": {
+      "periodId": 1,
+      "periodName": "早中晚三班",
+      "slotId": 1,
+      "startTime": "08:00",
+      "endTime": "16:00"
+    },
+    "cycleSnapshot": {
+      "cycleId": 1,
+      "cycleName": "每3天一次",
+      "cycleType": "daily",
+      "interval": 3
+    }
+  }
+}
+```
+
+**说明**：
+- 移动端离线巡检时,应使用快照中的配置,而不是实时查询最新配置
+- 快照保证了配置一致性,即使管理员修改了配置,已生成的任务不受影响
+
+---
+
+#### 6. 巡检记录管理 API
+
+**6.1 新增巡检记录**
 
 ```http
 POST /api/v1/inspection/records
@@ -2696,7 +3424,7 @@ Content-Type: application/json
 }
 ```
 
-**5.2 批量上传巡检记录（离线同步）**
+**6.2 批量上传巡检记录（离线同步）**
 
 ```http
 POST /api/v1/inspection/records/batch
@@ -2710,6 +3438,375 @@ Content-Type: application/json
   ]
 }
 ```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "批量上传成功",
+  "data": {
+    "totalCount": 2,
+    "successCount": 2,
+    "failedCount": 0,
+    "failedRecords": []
+  }
+}
+```
+
+**6.3 查询巡检记录列表**
+
+```http
+GET /api/v1/inspection/records?pageNum=1&pageSize=10&pointId=1&startDate=2025-01-01&endDate=2025-01-31
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "total": 50,
+    "rows": [
+      {
+        "recordId": 1,
+        "taskId": 1,
+        "pointId": 1,
+        "pointName": "一楼东侧配电室",
+        "inspectorId": 5,
+        "inspectorName": "李四",
+        "inspectionTime": "2025-01-15T08:30:00Z",
+        "hasAbnormal": 1,
+        "abnormalCount": 1,
+        "imageUrls": "https://example.com/images/1.jpg",
+        "syncStatus": 1
+      }
+    ]
+  }
+}
+```
+
+**6.4 导出巡检记录（Excel）** ⭐️ 新增
+
+```http
+GET /api/v1/inspection/records/export?startDate=2025-01-01&endDate=2025-01-31&deptId=2
+Authorization: Bearer {token}
+```
+
+**响应**：文件下载（Excel 格式）
+
+**说明**：
+- 导出 Excel 文件包含记录详情和巡查项目结果
+- 支持按日期范围、部门、点位、巡检员筛选
+- 文件名格式：`巡检记录_20250101-20250131.xlsx`
+
+---
+
+#### 7. 存储配额管理 API ⭐️ 新增
+
+**7.1 查询存储配额信息**
+
+```http
+GET /api/v1/tenant/storage-quota
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "tenantId": 1,
+    "tenantName": "默认租户",
+    "storageQuota": 10737418240,
+    "storageUsed": 5368709120,
+    "storageAvailable": 5368709120,
+    "usagePercentage": 50.0,
+    "quotaFormatted": "10 GB",
+    "usedFormatted": "5 GB",
+    "availableFormatted": "5 GB"
+  }
+}
+```
+
+**说明**：
+- MVP 阶段默认配额 10GB
+- 前端显示存储使用进度条
+- 接近配额时（>90%）显示警告提示
+
+**7.2 查询文件存储统计**
+
+```http
+GET /api/v1/tenant/storage-stats
+Authorization: Bearer {token}
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "查询成功",
+  "data": {
+    "totalFiles": 1250,
+    "imageCount": 1000,
+    "videoCount": 250,
+    "imageSize": 4294967296,
+    "videoSize": 1073741824,
+    "imageSizeFormatted": "4 GB",
+    "videoSizeFormatted": "1 GB"
+  }
+}
+```
+
+---
+
+#### 8. 文件上传 API
+
+**8.1 图片上传**
+
+```http
+POST /api/v1/files/upload/image
+Authorization: Bearer {token}
+Content-Type: multipart/form-data
+
+file: (binary)
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "上传成功",
+  "data": {
+    "fileUrl": "https://example.com/files/2025/01/15/abc123.jpg",
+    "fileName": "abc123.jpg",
+    "fileSize": 2097152,
+    "fileSizeFormatted": "2 MB"
+  }
+}
+```
+
+**限制说明** ⭐️ 更新：
+- **单文件大小限制**: 5MB
+- **支持格式**: JPG、JPEG、PNG、WebP
+- **移动端自动压缩**: 上传前压缩到 1920x1080 以内
+- **存储配额检查**: 上传前检查租户存储配额，超出则拒绝上传（返回错误码 4001）
+
+**8.2 视频上传**
+
+```http
+POST /api/v1/files/upload/video
+Authorization: Bearer {token}
+Content-Type: multipart/form-data
+
+file: (binary)
+```
+
+**响应**：
+```json
+{
+  "code": 200,
+  "msg": "上传成功",
+  "data": {
+    "fileUrl": "https://example.com/files/2025/01/15/video123.mp4",
+    "fileName": "video123.mp4",
+    "fileSize": 31457280,
+    "fileSizeFormatted": "30 MB"
+  }
+}
+```
+
+**限制说明** ⭐️ 更新：
+- **单文件大小限制**: 50MB
+- **支持格式**: MP4、MOV
+- **移动端自动压缩**: 上传前压缩到 720p，码率 2Mbps
+- **存储配额检查**: 上传前检查租户存储配额，超出则拒绝上传（返回错误码 4001）
+
+---
+
+#### 9. 数据导出 API ⭐️ 新增
+
+**9.1 导出巡检点位（Excel）**
+
+```http
+GET /api/v1/inspection/points/export?deptId=2
+Authorization: Bearer {token}
+```
+
+**响应**：文件下载（Excel 格式）
+
+**说明**：
+- 导出点位基本信息和巡查项目配置
+- 支持按部门筛选
+- 文件名格式：`巡检点位_20250115.xlsx`
+- 可用于备份或批量导入模板
+
+**9.2 导出巡检路线（Excel）**
+
+```http
+GET /api/v1/inspection/routes/export?deptId=2
+Authorization: Bearer {token}
+```
+
+**响应**：文件下载（Excel 格式）
+
+**说明**：
+- 导出路线配置（包含点位列表、时段、周期信息）
+- 支持按部门筛选
+- 文件名格式：`巡检路线_20250115.xlsx`
+
+**9.3 导出统计报表（Excel）**
+
+```http
+GET /api/v1/inspection/statistics/export?startDate=2025-01-01&endDate=2025-01-31&type=summary
+Authorization: Bearer {token}
+```
+
+**响应**：文件下载（Excel 格式）
+
+**说明**：
+- `type` 参数：
+  - `summary`: 综合统计报表（任务完成率、异常统计）
+  - `abnormal`: 异常趋势报表
+  - `inspector`: 巡检员工作量统计
+- 文件名格式：`统计报表_综合统计_20250101-20250131.xlsx`
+
+---
+
+### NFC 兼容性说明 ⭐️ 更新
+
+**双模式验证方案**：
+
+系统支持 **NFC** 和 **二维码** 两种点位验证方式，确保在各种设备和场景下都能正常进行巡检：
+
+#### 1. 验证方式自动选择
+
+**APP 启动时检测**：
+- **设备不支持 NFC**：自动切换到二维码模式，保存到 SharedPreferences (`scan_mode = "qrcode"`)
+- **设备支持 NFC 但未开启**：提示用户开启 NFC 或使用二维码模式
+- **NFC 已开启**：默认使用 NFC 模式 (`scan_mode = "nfc"`)
+
+**用户手动切换**：
+- 巡检执行页面右上角提供模式切换按钮
+- 可在 NFC 和二维码模式之间自由切换
+- 切换后需重新验证当前点位
+
+#### 2. 二维码内容格式
+
+**JSON 结构**：
+```json
+{
+  "type": "inspection_point",
+  "pointId": 1001,
+  "pointCode": "P001",
+  "checksum": "a1b2c3d4"
+}
+```
+
+**字段说明**：
+- `type`: 固定值 "inspection_point"，用于识别二维码类型
+- `pointId`: 点位 ID（数字）
+- `pointCode`: 点位编号（字符串）
+- `checksum`: 校验和（MD5 哈希前 8 位，防伪造）
+
+**校验和生成规则**：
+```
+原始字符串: {pointId}_{pointCode}_{SECRET_KEY}
+示例: 1001_P001_INSPECTION_SECRET_2025
+校验和: MD5(原始字符串).substring(0, 8)
+```
+
+#### 3. 移动端实现
+
+**扫描模式**：
+- **NFC 模式**：
+  - 显示"读取 NFC 卡"按钮（蓝色）
+  - 启动 NFC 前台调度模式（Foreground Dispatch）
+  - 读取卡片 UID 进行点位匹配
+
+- **二维码模式**：
+  - 显示"扫描二维码"按钮（绿色）
+  - 启动相机全屏扫描界面（ZXing 库）
+  - 扫描框动画 + 闪光灯开关
+  - 解析 JSON 内容并验证校验和
+
+**验证流程**：
+1. **格式验证**：检查 JSON 格式和必需字段
+2. **类型验证**：检查 type 字段为 "inspection_point"
+3. **校验和验证**：计算本地校验和并对比
+4. **点位匹配**：在本地数据库中查询点位是否属于当前路线
+
+**数据记录**：
+- `verification_method`: "NFC" 或 "QRCODE"
+- `nfc_uid`: NFC 模式时记录卡片 UID
+- `qrcode_content`: 二维码模式时记录原始 JSON 内容
+
+#### 4. 管理端支持
+
+**二维码生成功能**：
+- **单个生成**：点位详情页"生成二维码"按钮，下载 PNG 图片（400x450px）
+- **批量生成**：
+  - 筛选点位（部门、状态）
+  - 异步任务处理（防止超时）
+  - 输出格式：ZIP 压缩包 或 PDF 打印模板（A4 纸，8 个/页）
+
+**打印模板布局**：
+- 纸张：A4（210x297mm），纵向
+- 每页：2 列 x 4 行 = 8 个二维码
+- 单个区域：90mm x 65mm
+- 包含：点位信息 + 二维码（60x60mm）+ 系统标识
+
+**技术栈**：
+- 二维码生成：ZXing (com.google.zxing:core:3.5.0)
+- 图片合成：Java BufferedImage + Graphics2D
+- PDF 生成：PDFBox (org.apache.pdfbox:pdfbox:2.0.27)
+- 批量处理：Spring @Async 异步任务
+
+#### 5. 安全机制
+
+**防伪造**：
+- 校验和使用 MD5(pointId + pointCode + SECRET_KEY)
+- SECRET_KEY 配置在 application.yml (`inspection.qrcode.secret-key`)
+- 移动端验证时重新计算并对比
+
+**追溯性**：
+- 二维码原始内容记录到 `inspection_record.qrcode_content` 字段
+- 可追溯验证历史和异常情况
+
+#### 6. MVP 实施范围
+
+✅ **已实现**（MVP 阶段）：
+- NFC 和二维码双模式验证
+- 自动检测设备能力并切换模式
+- 手动模式切换功能
+- 二维码生成（单个 + 批量）
+- 二维码打印模板（PDF）
+- 校验和防伪机制
+
+⚠️ **待优化**（Phase 2）：
+- 动态二维码（带时效性）
+- 二维码批量生成优化（分布式任务）
+- 二维码样式自定义（颜色、Logo）
+
+---
+
+### API 端点总览更新 ⭐️
+
+系统共包含 **12 大模块，65+ API 端点**：
+
+1. **认证授权** (3个端点): 登录、登出、获取用户信息
+2. **巡检点位管理** (12个端点) ⭐ 更新: CRUD、批量导入导出、配置锁定、二维码生成（单个/批量）、批量进度查询
+3. **巡查项目管理** (4个端点): CRUD
+4. **时段定义管理** (5个端点): CRUD、批量生成、引用查询
+5. **巡检周期管理** (4个端点): CRUD、预览、引用查询
+6. **暂停管理** ⭐️ (3个端点): 创建、恢复、查询
+7. **巡检任务管理** (7个端点): 查询、手动生成、分配、跳检、快照查询
+8. **巡检记录管理** (5个端点): 查询、新增、批量上传、导出、统计
+9. **文件上传** (2个端点): 图片上传、视频上传（含大小限制和配额检查）
+10. **存储配额管理** ⭐️ (2个端点): 查询配额、查询统计
+11. **数据导出** ⭐️ (4个端点): 导出点位、路线、记录、统计
+12. **通知管理** (3个端点): 查询、标记已读、批量已读
 
 ---
 
@@ -2732,8 +3829,34 @@ Content-Type: application/json
 4. **参数校验**: 服务端进行严格的参数类型和范围校验
 5. **SQL 注入防护**: 使用 MyBatis 参数化查询
 6. **XSS 防护**: 对用户输入进行 HTML 转义
-7. **请求频率限制**: 使用 Redis 实现接口限流（防止恶意请求）
+7. **请求频率限制**: ⭐️ MVP 阶段暂不实现接口限流，仅对文件上传大小做限制
 8. **日志审计**: 记录所有 API 调用日志（用户、时间、IP、参数）
+
+**文件上传安全** ⭐️ 新增：
+
+9. **文件大小限制**:
+   - 图片上传：单文件最大 5MB
+   - 视频上传：单文件最大 50MB
+   - 超出限制返回错误码 4002
+
+10. **文件类型白名单**:
+    - 图片：JPG、JPEG、PNG、WebP
+    - 视频：MP4、MOV
+    - 通过文件扩展名和 MIME Type 双重验证
+    - 非白名单文件返回错误码 4003
+
+11. **存储配额检查**:
+    - 上传前检查租户存储配额（storageQuota）
+    - 当前已用空间（storageUsed）+ 文件大小 > 配额，拒绝上传
+    - 超出配额返回错误码 4001
+
+12. **文件名安全**:
+    - 上传文件重命名为 UUID，避免路径穿越攻击
+    - 存储路径格式：`/files/{year}/{month}/{day}/{uuid}.{ext}`
+
+13. **病毒扫描** (可选):
+    - 生产环境可集成 ClamAV 进行病毒扫描
+    - MVP 阶段暂不实现
 
 ---
 
@@ -2771,10 +3894,11 @@ Content-Type: application/json
 核心内容：
 - **登录与认证页面**: Token 存储、记住密码
 - **首页与任务列表**: 任务统计、快捷操作、离线状态
-- **巡检执行页面**: NFC 扫描、动态表单、离线存储（核心功能）
-- **NFC 扫描组件**: 硬件集成
+- **巡检执行页面**: NFC/二维码扫描、动态表单、离线存储（核心功能） ⭐ 更新
+- **NFC 扫描组件**: 硬件集成、前台调度模式
+- **二维码扫描组件**: 相机扫描、ZXing 库、校验和验证 ⭐ 新增
 - **离线同步组件**: 数据同步
-- **工具类**: NFC Helper、SQLite Helper、Sync Helper、File Helper
+- **工具类**: NFC Helper、QRCode Helper、SQLite Helper、Sync Helper、File Helper ⭐ 更新
 
 ### 组件架构总览
 
@@ -2804,6 +3928,7 @@ graph TB
         C3[巡检执行组件]
         C4[NFC扫描组件]
         C5[离线同步组件]
+        C6[二维码扫描组件 ⭐]
     end
 
     subgraph "跨层共享组件"
