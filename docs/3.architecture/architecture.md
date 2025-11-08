@@ -24,12 +24,16 @@ This unified approach combines what would traditionally be separate backend and 
 - 内置 RBAC 权限管理、部门数据隔离、操作日志等基础功能
 - 采用 MyBatis-Flex 作为 ORM，支持多数据库
 - Sa-Token 认证授权框架
+- 集成 PowerJob 分布式任务调度
+- 集成 Flowable 工作流引擎（可选）
+- 集成 Spring Boot Admin 监控（可选）
+- 集成 EasyRetry 重试框架（可选）
 
 **架构决策已确定**:
 - ✅ 单体应用架构（Monolith）
 - ✅ Spring MVC 三层架构（Controller - Service - Mapper）
 - ✅ 基于部门的数据权限隔离（MyBatis 拦截器）
-- ✅ 定时任务调度（XXL-Job）
+- ✅ 定时任务调度（PowerJob）
 
 **可修改部分**:
 - 业务模块可自由添加（巡检点管理、任务生成等）
@@ -44,6 +48,7 @@ This unified approach combines what would traditionally be separate backend and 
 - Vue Router 动态路由
 - Vite 构建工具
 - 与 RuoYi-Flex 后端完美集成
+- 集成 vform3 可视化表单构建器
 
 **架构决策已确定**:
 - ✅ SPA 单页应用
@@ -59,7 +64,7 @@ This unified approach combines what would traditionally be separate backend and 
 #### 3. 移动端框架: uni-app
 
 **框架**: uni-app Vue 3 版本（跨平台方案）
-- UI 组件: uView UI 3.x
+- UI 组件: uni-ui（DCloud官方组件库）
 - 本地存储: uni-storage + uni-sqlite
 - NFC 插件: uni-nfc（第三方插件）
 
@@ -346,10 +351,15 @@ This unified approach combines what would traditionally be separate backend and 
 ```
 shebeixunjian/
 ├── ruoyi-flex/                    # 后端应用（基于RuoYi-Flex框架）
-│   ├── ruoyi-admin/               # 管理端模块
+│   ├── ruoyi-admin/               # 管理端模块（启动入口）
+│   ├── ruoyi-common/              # 公共模块（工具类、异常、配置等）
+│   ├── ruoyi-extra/               # 扩展模块（文件存储、监控等）
 │   ├── ruoyi-modules/             # 业务模块
-│   │   └── ruoyi-inspection/      # 巡检管理模块（核心业务）
-│   ├── ruoyi-common/              # 公共模块
+│   │   ├── ruoyi-system/          # 系统管理模块（脚手架自带）
+│   │   ├── ruoyi-generator/       # 代码生成模块（脚手架自带）
+│   │   ├── ruoyi-demo/            # 演示模块（脚手架自带）
+│   │   ├── ruoyi-job/             # PowerJob定时任务处理器
+│   │   └── ruoyi-inspection/      # 巡检管理模块（待开发，核心业务）
 │   ├── script/                    # 数据库脚本
 │   │   └── sql/
 │   │       ├── postgresql/        # PostgreSQL DDL/DML
@@ -651,12 +661,15 @@ public class InspectionPointService {
 | **ORM 框架** | MyBatis-Flex | 1.x | 对象关系映射 | 高性能、SQL 灵活、支持多数据库（PostgreSQL/达梦/人大金仓），优于 JPA |
 | **认证授权** | Sa-Token | 1.x | 身份认证和权限控制 | 轻量级、简单易用、支持 JWT、RBAC 支持，优于 Spring Security（配置复杂） |
 | **API 风格** | RESTful API | - | HTTP API 设计风格 | 成熟稳定、工具链完善、适合前后端分离架构 |
-| **定时任务** | XXL-Job | 2.x | 分布式定时任务调度 | 任务生成引擎、推送提醒定时触发，支持可视化管理、任务监控、失败重试 |
+| **定时任务** | PowerJob | 4.3.6 | 分布式任务调度与计算框架 | 任务生成引擎、推送提醒定时触发,支持可视化管理、任务监控、失败重试、MapReduce分布式计算 |
 | **数据库** | PostgreSQL | 14+ LTS | 主数据库 | 传统表结构设计、性能优秀、全文检索、信创兼容（人大金仓/达梦） |
 | **缓存** | Redis | 7.x | 缓存和分布式锁 | Session 缓存、数据字典缓存、分布式锁，成熟稳定 |
 | **文件存储** | 本地文件系统 | - | 图片/视频存储（MVP） | 简单易用，Phase 2 迁移到 MinIO/OSS |
 | **二维码生成** | ZXing | 3.5.0 | 点位二维码生成 ⭐ | 成熟稳定、支持多种格式、Java标准二维码库 |
 | **PDF 生成** | PDFBox | 2.0.27 | 二维码打印模板 ⭐ | Apache 开源、功能强大、支持中文字体嵌入 |
+| **工作流引擎** | Flowable | 7.0.0 | 业务流程管理 (可选) | BPMN 2.0标准、支持复杂业务流程编排 (脚手架已集成) |
+| **表单构建器** | vform3-builds | 3.0.10 | 动态表单生成 | 可视化表单设计、支持复杂表单逻辑 (前端脚手架已集成) |
+| **重试框架** | EasyRetry | 3.2.0 | 任务重试管理 (可选) | 分布式重试、可视化管理 (脚手架已集成) |
 | **对象存储（可选）** | MinIO | Latest | 对象存储（私有化） | 兼容 S3 API、开源、私有化部署友好 |
 | **前端语言** | TypeScript | 5.x | 前端类型安全语言 | 类型安全、代码可维护性高、与 Vue 3 配合良好 |
 | **前端框架** | Vue 3 | 3.x | 前端 UI 框架 | Composition API、性能优秀、生态丰富 |
@@ -670,7 +683,7 @@ public class InspectionPointService {
 | **代码规范** | ESLint + Prettier | 8.x + 3.x | 代码风格检查和格式化 | 统一代码风格、避免低级错误 |
 | **CSS 框架** | Element Plus 样式 | - | CSS 样式方案 | Element Plus 内置样式，主题定制（深蓝色 #1E3A8A） |
 | **移动端框架** | uni-app | Vue 3 版本 | 跨平台移动端框架 | Vue 3 技术栈复用、Android/iOS/鸿蒙一套代码 |
-| **移动端 UI** | uView UI | 3.x | uni-app UI 组件库 | 组件丰富、uni-app 生态成熟 |
+| **移动端 UI** | uni-ui | Latest | uni-app 官方UI组件库 | DCloud官方维护、组件丰富、性能优化好、与uni-app深度集成 |
 | **移动端本地存储** | uni-storage + uni-sqlite | - | 离线数据存储 | SQLite 插件支持离线巡检数据存储 |
 | **NFC 插件** | uni-nfc | Latest | NFC 读卡功能 | 第三方插件，支持 Android NFC API |
 | **二维码扫描** | ZXing (uni-app) | 4.3.0 | 二维码扫描功能 ⭐ | 相机扫描二维码，NFC替代方案，com.journeyapps:zxing-android-embedded |
@@ -708,8 +721,9 @@ public class InspectionPointService {
   - ❌ Spring Security: 配置复杂、学习曲线陡峭
 
 **定时任务选择**：
-- **XXL-Job vs Quartz**:
-  - ✅ XXL-Job: 分布式调度、任务管理界面、执行日志、任务依赖
+- **PowerJob vs XXL-Job vs Quartz**:
+  - ✅ PowerJob: 新一代分布式任务调度与计算框架、支持可视化管理、支持MapReduce分布式计算、支持任务依赖、支持工作流
+  - ⚠️ XXL-Job: 功能相对PowerJob较简单、不支持MapReduce
   - ❌ Quartz: 功能简单、缺少可视化管理、不支持分布式
 
 ---
@@ -765,6 +779,7 @@ public class InspectionPointService {
 | **NFC 支持** | ✅ uni-nfc 插件 | ✅ 原生 API | ⚠️ 插件支持一般 |
 | **离线存储** | ✅ uni-sqlite | ✅ SQLite | ✅ sqflite |
 | **开发效率** | ✅ 高 | ⚠️ 中 | ⚠️ 中 |
+| **UI组件** | ✅ uni-ui官方组件库 | ⚠️ 需自己选择 | ✅ Material/Cupertino |
 
 **选择 uni-app 的理由**：
 1. **技术栈复用**: 前端 Vue 3 技能直接用于移动端，降低学习成本
