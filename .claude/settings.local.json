@@ -19,7 +19,8 @@
       "Bash(/tmp/architecture_part1.md)",
       "Bash(/mnt/e/Dev/Java/workspace/shebeixunjian/docs/3.architecture/architecture.md)",
       "Bash(for dir in docs/3.architecture/shard/*/)",
-      "Bash(done)"
+      "Bash(done)",
+      "Bash(awk:*)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
