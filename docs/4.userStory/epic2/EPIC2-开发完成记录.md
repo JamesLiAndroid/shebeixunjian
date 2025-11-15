@@ -3,25 +3,25 @@
 ## 开发状态：🚧 进行中 (In Progress)
 
 **Epic名称**：巡检配置管理 (Inspection Configuration Management)
-**当前完成Story数**：3/7
-**最后更新日期**：2025-11-13
+**当前完成Story数**：4/7
+**最后更新日期**：2025-11-16
 **开发模型**：claude-sonnet-4-5-20250929
-**整体完成度**：43% (3个Story已完成)
+**整体完成度**：57% (4个Story已完成)
 **脚手架覆盖率**：10%（需要大量定制开发）
 
 ---
 
 ## 执行摘要
 
-Epic 2 正在开发中，目前已完成3个用户故事（Story 2.1、2.2、2.3），全部达到100%完成度。本Epic涉及巡检业务的核心配置管理功能，包括巡检点管理、巡查项目管理、时段定义、巡检周期等，为后续的巡检任务生成和移动端离线巡检奠定基础。
+Epic 2 正在开发中，目前已完成4个用户故事（Story 2.1、2.2、2.3、2.4），全部达到100%完成度。本Epic涉及巡检业务的核心配置管理功能，包括巡检点管理、巡查项目管理、时段定义、巡检周期等，为后续的巡检任务生成和移动端离线巡检奠定基础。
 
 **已完成Story**：
 - ✅ Story 2.1: 巡检点基本信息管理（2025-11-11完成）
 - ✅ Story 2.2: 巡检点批量导入导出（2025-11-11完成）
 - ✅ Story 2.3: 巡查项目管理（2025-11-13完成）
+- ✅ Story 2.4: 时段定义管理（2025-11-16完成）
 
 **待开发Story**：
-- ⏳ Story 2.4: 时段定义管理
 - ⏳ Story 2.5: 巡检周期管理
 - ⏳ Story 2.6: 巡检周期预览功能
 - ⏳ Story 2.7: 点位二维码生成与管理
@@ -149,6 +149,74 @@ Epic 2 正在开发中，目前已完成3个用户故事（Story 2.1、2.2、2.3
 - **MapStruct自动映射**：使用@AutoMapper注解自动生成Vo↔Entity转换器
 
 **验证状态**：✅ 已通过PRD验收标准
+
+---
+
+### Story 2.4 - 时段定义管理 ✅ 100%
+
+**完成日期**：2025-11-16
+**脚手架覆盖率**：5%（需要定制开发）
+
+**已实现功能**：
+- ✅ 时段定义CRUD（新增、编辑、删除、查看）
+- ✅ 时段信息配置（新增、编辑、删除、上移、下移）
+- ✅ 批量生成时段信息（预览、跨天判断、保存）
+- ✅ 跨天时段校验（不跨天：endTime > startTime；跨天：endTime <= startTime）
+- ✅ 时段类别数据字典配置（三班倒、两班倒、24小时、单班）
+- ✅ 创建时间范围筛选
+- ✅ 筛选与搜索（时段名称、类别、创建时间）
+- ✅ 删除保护（检查巡检周期引用）
+- ✅ 乐观锁并发控制（version字段）
+- ✅ 多租户数据隔离（tenant_id字段）
+- ✅ 顺序号唯一性（DEFERRABLE约束）
+
+**关键文件**：
+- 后端实体：`InspectionTimePeriod.java`、`InspectionTimeSlot.java`
+- 后端Mapper：`InspectionTimePeriodMapper.java`、`InspectionTimeSlotMapper.java`
+- 后端Service：`IInspectionTimePeriodService.java`、`InspectionTimePeriodServiceImpl.java`、`IInspectionTimeSlotService.java`、`InspectionTimeSlotServiceImpl.java`
+- 后端Controller：`InspectionTimePeriodController.java`、`InspectionTimeSlotController.java`
+- 后端BO/VO：`InspectionTimePeriodBo.java`、`InspectionTimeSlotBo.java`、`BatchGenerateSlotBo.java`、`InspectionTimePeriodVo.java`、`InspectionTimeSlotVo.java`、`TimeSlotPreviewVo.java`
+- 后端Validator：`TimeSlotValidator.java`
+- 前端API：`src/api/inspection/time-period/index.ts`、`types.ts`、`src/api/inspection/time-slot/index.ts`、`types.ts`
+- 前端页面：`src/views/inspection/config/time-period/index.vue`、`src/views/inspection/config/time-period/slot/index.vue`
+- 前端组件：`src/views/inspection/config/time-period/slot/components/BatchGenerateDialog.vue`
+
+**数据库表**：
+- `inspection_time_period` - 时段定义表（14个字段）
+- `inspection_time_slot` - 时段信息表（14个字段）
+
+**REST API**：
+- `GET /inspection/time-period/list` - 分页查询时段定义列表
+- `GET /inspection/time-period/{periodId}` - 查询时段定义详情
+- `POST /inspection/time-period` - 新增时段定义
+- `PUT /inspection/time-period` - 更新时段定义
+- `DELETE /inspection/time-period/{periodId}` - 删除时段定义（检查引用）
+- `GET /inspection/time-period/{periodId}/references` - 查询引用的巡检周期
+- `GET /inspection/time-slot/list?periodId={periodId}` - 查询时段信息列表
+- `GET /inspection/time-slot/{slotId}` - 查询时段信息详情
+- `POST /inspection/time-slot` - 新增时段信息
+- `PUT /inspection/time-slot` - 更新时段信息
+- `DELETE /inspection/time-slot/{slotId}` - 删除时段信息
+- `PUT /inspection/time-slot/{slotId}/move-up` - 上移时段信息
+- `PUT /inspection/time-slot/{slotId}/move-down` - 下移时段信息
+- `POST /inspection/time-slot/batch-generate/preview` - 批量生成预览
+- `POST /inspection/time-slot/batch-generate/save` - 批量生成保存
+
+**技术亮点**：
+- **批量生成算法**：支持跨天时段自动判断和生成
+- **时间校验器**：TimeSlotValidator实现跨天/不跨天逻辑
+- **前端子路由**：使用Hash路由模式，避免404问题
+- **字段名统一**：intervalMinutes字段名前后端保持一致
+
+**修复的关键问题**：
+1. 创建时间范围筛选功能缺失（后端Controller、Service、Mapper参数传递）
+2. 前端路由跳转404错误（路由路径和模式配置）
+3. 新增时段信息弹窗无法打开（表单引用和验证函数）
+4. 批量生成预览失败（字段名不匹配：interval vs intervalMinutes）
+5. 组件导入路径错误（BatchGenerateDialog.vue相对路径）
+6. Element Plus组件名错误（el-column修正为el-table-column）
+
+**验证状态**：✅ 已通过手动测试验证
 
 ---
 

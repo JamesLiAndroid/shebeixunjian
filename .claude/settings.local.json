@@ -20,7 +20,11 @@
       "Bash(/mnt/e/Dev/Java/workspace/shebeixunjian/docs/3.architecture/architecture.md)",
       "Bash(for dir in docs/3.architecture/shard/*/)",
       "Bash(done)",
-      "Bash(awk:*)"
+      "Bash(awk:*)",
+      "Bash(timeout:*)",
+      "Bash(git submodule:*)",
+      "Bash(xargs cat:*)",
+      "Bash(/tmp/timeslot_controller_cleaned.java)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
