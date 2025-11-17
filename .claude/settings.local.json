@@ -24,7 +24,9 @@
       "Bash(timeout:*)",
       "Bash(git submodule:*)",
       "Bash(xargs cat:*)",
-      "Bash(/tmp/timeslot_controller_cleaned.java)"
+      "Bash(/tmp/timeslot_controller_cleaned.java)",
+      "Bash(dos2unix:*)",
+      "Bash(PGPASSWORD=1qazxsw2 psql:*)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
