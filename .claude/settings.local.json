@@ -26,7 +26,8 @@
       "Bash(xargs cat:*)",
       "Bash(/tmp/timeslot_controller_cleaned.java)",
       "Bash(dos2unix:*)",
-      "Bash(PGPASSWORD=1qazxsw2 psql:*)"
+      "Bash(PGPASSWORD=1qazxsw2 psql:*)",
+      "Bash(.bmad-core/tasks/execute-checklist .bmad-core/checklists/story-draft-checklist.md)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
