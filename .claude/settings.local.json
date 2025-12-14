@@ -28,7 +28,8 @@
       "Bash(dos2unix:*)",
       "Bash(PGPASSWORD=1qazxsw2 psql:*)",
       "Bash(.bmad-core/tasks/execute-checklist .bmad-core/checklists/story-draft-checklist.md)",
-      "Bash(for file in docs/4.userStory/epic4/4.*.md)"
+      "Bash(for file in docs/4.userStory/epic4/4.*.md)",
+      "Bash(/dev/null)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
