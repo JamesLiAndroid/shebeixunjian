@@ -1,0 +1,9 @@
+[submodule "RuoYi-App"]
+	path = RuoYi-App
+	url = https://github.com/JamesLiAndroid/RuoYi-App.git
+[submodule "ruoyi-flex"]
+	path = ruoyi-flex
+	url = https://github.com/JamesLiAndroid/Ruoyi-flex.git
+[submodule "ruoyiflex-elementplus-ts"]
+	path = ruoyiflex-elementplus-ts
+	url = https://github.com/JamesLiAndroid/ruoyiflex-elementplus-ts.git
