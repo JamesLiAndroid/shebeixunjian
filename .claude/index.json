@@ -1,0 +1,231 @@
+{
+  "timestamp": "2026-02-16T00:00:00Z",
+  "project_name": "shebeixunjian",
+  "project_description": "设备巡检管理系统 - 面向中小型企业的设备运维数字化管理解决方案",
+  "scan_version": "1.0.0",
+  "modules": [
+    {
+      "name": "ruoyi-flex",
+      "path": "ruoyi-flex",
+      "type": "backend",
+      "language": "Java",
+      "framework": "Spring Boot 3.2.5 + MyBatis-Flex",
+      "entry_point": "ruoyi-admin/src/main/java/com/ruoyi/RuoYiApplication.java",
+      "description": "后端服务（基于RuoYi-Flex框架）",
+      "sub_modules": [
+        {
+          "name": "ruoyi-admin",
+          "path": "ruoyi-flex/ruoyi-admin",
+          "description": "Web服务入口，包含启动类和主要配置"
+        },
+        {
+          "name": "ruoyi-common",
+          "path": "ruoyi-flex/ruoyi-common",
+          "description": "公共模块（核心工具、安全、日志等）"
+        },
+        {
+          "name": "ruoyi-modules",
+          "path": "ruoyi-flex/ruoyi-modules",
+          "description": "业务模块集合",
+          "sub_modules": [
+            {
+              "name": "ruoyi-system",
+              "path": "ruoyi-flex/ruoyi-modules/ruoyi-system",
+              "description": "系统管理模块（用户、角色、菜单、部门）"
+            },
+            {
+              "name": "ruoyi-inspection",
+              "path": "ruoyi-flex/ruoyi-modules/ruoyi-inspection",
+              "description": "巡检管理模块（核心业务）",
+              "key_files": [
+                "controller/InspectionPointController.java",
+                "controller/InspectionTaskController.java",
+                "controller/InspectionRecordController.java",
+                "service/impl/InspectionTaskServiceImpl.java",
+                "service/CycleMatchService.java"
+              ]
+            },
+            {
+              "name": "ruoyi-generator",
+              "path": "ruoyi-flex/ruoyi-modules/ruoyi-generator",
+              "description": "代码生成模块"
+            },
+            {
+              "name": "ruoyi-job",
+              "path": "ruoyi-flex/ruoyi-modules/ruoyi-job",
+              "description": "任务调度模块（PowerJob）"
+            },
+            {
+              "name": "ruoyi-demo",
+              "path": "ruoyi-flex/ruoyi-modules/ruoyi-demo",
+              "description": "示例模块"
+            }
+          ]
+        },
+        {
+          "name": "ruoyi-extra",
+          "path": "ruoyi-flex/ruoyi-extra",
+          "description": "扩展模块（监控、重试等）"
+        }
+      ],
+      "dependencies": {
+        "spring-boot": "3.2.5",
+        "mybatis-flex": "1.11.3",
+        "sa-token": "1.38.0",
+        "powerjob": "4.3.6"
+      },
+      "test_coverage": {
+        "estimated": "未统计",
+        "target": "70%"
+      }
+    },
+    {
+      "name": "RuoYi-App",
+      "path": "RuoYi-App",
+      "type": "mobile",
+      "language": "JavaScript/Vue",
+      "framework": "UniApp (Vue 3)",
+      "entry_point": "main.js",
+      "description": "移动端应用（Android，支持NFC）",
+      "key_files": [
+        "pages/login.vue",
+        "pages/index/TaskList.vue",
+        "pages/inspection/InspectionPage.vue",
+        "services/NfcService.js",
+        "services/DataSyncService.js",
+        "services/InspectionService.js",
+        "utils/DatabaseService.js"
+      ],
+      "features": [
+        "用户登录与身份认证",
+        "通信配置（服务器地址）",
+        "巡检任务列表",
+        "NFC读卡识别点位",
+        "二维码扫描（替代方案）",
+        "强制拍照与巡查项目填写",
+        "备注功能（文本+图片+视频）",
+        "跳检处理",
+        "离线数据存储与同步",
+        "巡检记录查询"
+      ],
+      "test_coverage": {
+        "unit_tests": [
+          "utils/ApiService.test.js",
+          "utils/StorageService.test.js"
+        ],
+        "estimated": "部分覆盖"
+      }
+    },
+    {
+      "name": "docs",
+      "path": "docs",
+      "type": "documentation",
+      "language": "Markdown",
+      "description": "项目文档（PRD、架构、用户故事）",
+      "structure": [
+        {
+          "name": "1.项目简报",
+          "path": "docs/1.项目简报",
+          "description": "项目概述、目标、市场定位"
+        },
+        {
+          "name": "2.prd",
+          "path": "docs/2.prd",
+          "description": "产品需求文档（PRD）"
+        },
+        {
+          "name": "3.architecture",
+          "path": "docs/3.architecture",
+          "description": "架构设计文档（数据库、组件、API）"
+        },
+        {
+          "name": "4.userStory",
+          "path": "docs/4.userStory",
+          "description": "用户故事（Epic1-4）",
+          "epics": [
+            "epic1: 基础设施与权限管理",
+            "epic2: 巡检配置管理",
+            "epic3: 巡检路线与任务生成",
+            "epic4: 移动端巡检执行"
+          ]
+        },
+        {
+          "name": "10.others",
+          "path": "docs/10.others",
+          "description": "其他文档（bugfix、调试指南）"
+        }
+      ]
+    },
+    {
+      "name": "ruoyiflex-elementplus-ts",
+      "path": "ruoyiflex-elementplus-ts",
+      "type": "frontend",
+      "language": "TypeScript/Vue",
+      "framework": "Vue 3 + Element Plus",
+      "description": "Web管理端（前端）",
+      "status": "已识别但未详细扫描"
+    }
+  ],
+  "coverage_summary": {
+    "total_files_estimated": 1500,
+    "scanned_files": 350,
+    "coverage_percentage": 23,
+    "scanned_modules": [
+      "ruoyi-flex (部分)",
+      "ruoyi-inspection (完整)",
+      "RuoYi-App (完整)",
+      "docs (完整)"
+    ],
+    "not_scanned": [
+      "ruoyi-flex/ruoyi-common (仅识别结构)",
+      "ruoyi-flex/ruoyi-modules/ruoyi-system (仅识别结构)",
+      "ruoyiflex-elementplus-ts (未扫描)"
+    ]
+  },
+  "gaps": {
+    "missing_interfaces": [
+      "ruoyi-system 模块的详细接口文档",
+      "Web管理端（ruoyiflex-elementplus-ts）的组件结构"
+    ],
+    "missing_tests": [
+      "ruoyi-inspection 模块的单元测试",
+      "RuoYi-App 的集成测试覆盖率统计"
+    ],
+    "missing_data_models": [
+      "ruoyi-system 模块的数据模型详细说明"
+    ]
+  },
+  "next_steps": [
+    "扫描 ruoyiflex-elementplus-ts 模块（Web管理端前端）",
+    "补充 ruoyi-system 模块的详细文档",
+    "补充 ruoyi-common 模块的工具类文档",
+    "统计测试覆盖率（后端单元测试、移动端集成测试）",
+    "补充数据库迁移脚本文档"
+  ],
+  "ignore_rules": {
+    "source": "default",
+    "patterns": [
+      "node_modules/**",
+      ".git/**",
+      ".github/**",
+      "dist/**",
+      "build/**",
+      ".next/**",
+      "__pycache__/**",
+      "*.lock",
+      "*.log",
+      "*.bin",
+      "*.pdf",
+      "*.png",
+      "*.jpg",
+      "*.jpeg",
+      "*.gif",
+      "*.mp4",
+      "*.zip",
+      "*.tar",
+      "*.gz"
+    ]
+  },
+  "truncated": false,
+  "truncation_reason": null
+}

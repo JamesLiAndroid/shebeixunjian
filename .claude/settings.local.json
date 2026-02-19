@@ -29,7 +29,16 @@
       "Bash(PGPASSWORD=1qazxsw2 psql:*)",
       "Bash(.bmad-core/tasks/execute-checklist .bmad-core/checklists/story-draft-checklist.md)",
       "Bash(for file in docs/4.userStory/epic4/4.*.md)",
-      "Bash(/dev/null)"
+      "Bash(/dev/null)",
+      "WebFetch(domain:zhuanlan.zhihu.com)",
+      "WebFetch(domain:ask.dcloud.net.cn)",
+      "WebFetch(domain:copyprogramming.com)",
+      "Bash(node:*)",
+      "Bash(C:/Users/lisongyang/.claude/bin/mcp-client.exe contextweaver codebase-retrieval '{\"\"query\"\": \"\"uni-app移动端巡检执行页面、NFC读卡、照片拍摄、巡查项目填写、SQLite本地存储\"\", \"\"max_results\"\": 10}')",
+      "Bash(where:*)",
+      "Bash(git -C \"RuoYi-App\" status --short)",
+      "Bash(git --git-dir=\"E:/Dev/Java/workspace/shebeixunjian/RuoYi-App/.git\" --work-tree=\"E:/Dev/Java/workspace/shebeixunjian/RuoYi-App\" status --short)",
+      "Bash(git add:*)"
     ],
     "deny": [],
     "defaultMode": "acceptEdits"
